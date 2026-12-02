@@ -171,21 +171,30 @@ export const startCookingItems = asyncHandler(async (req, res) => {
 
   const results = [];
   const now = new Date();
+  const orderIds = [...new Set(items.map((entry) => entry.orderId).filter(Boolean))];
+
+  const [dineInOrders, parcelOrders] = await Promise.all([
+    Order.find({ _id: { $in: orderIds } }),
+    ParcelOrder.find({ _id: { $in: orderIds } }),
+  ]);
+  const dineInById = new Map(dineInOrders.map((o) => [o._id.toString(), o]));
+  const parcelById = new Map(parcelOrders.map((o) => [o._id.toString(), o]));
 
   for (const { orderId, itemIds } of items) {
-    let order = await Order.findById(orderId);
+    let order = dineInById.get(orderId?.toString());
     let orderModelName = 'Order';
     if (!order) {
-        order = await ParcelOrder.findById(orderId);
-        orderModelName = 'ParcelOrder';
+      order = parcelById.get(orderId?.toString());
+      orderModelName = 'ParcelOrder';
     }
     if (!order) continue;
+    assertBranchAccess(order.branchId, req.user, "Order");
 
-    if(order.type === 'parcel') {
-      order.orderStatus = 'in-kitchen'
+    if (orderModelName === 'ParcelOrder') {
+      order.orderStatus = 'in-kitchen';
     }
 
-    const itemsToStart = order.items.filter(item => 
+    const itemsToStart = order.items.filter(item =>
       itemIds.includes(item._id.toString()) && item.status === 'placed'
     );
 
@@ -200,20 +209,24 @@ export const startCookingItems = asyncHandler(async (req, res) => {
     });
 
     if (itemsToStart.length > 0) {
-      // Update overall order status if needed
-      if (order.status === 'placed') {
+      if (orderModelName === 'Order' && order.status === 'placed') {
         order.status = 'in-kitchen';
       }
       await order.save();
 
-      // Emit a socket event for the order update
       let updatedOrder;
       if (orderModelName === 'Order') {
-        updatedOrder = await Order.findById(orderId).populate('items.menuItem', 'name price').populate('tableId', 'tableNumber').populate('waiterId', 'name');
+        updatedOrder = await Order.findById(orderId)
+          .populate('items.menuItem', 'name price')
+          .populate('tableId', 'tableNumber')
+          .populate('waiterId', 'name')
+          .lean();
       } else {
-        updatedOrder = await ParcelOrder.findById(orderId).populate('items.menuItem', 'name price');
+        updatedOrder = await ParcelOrder.findById(orderId)
+          .populate('items.menuItem', 'name price')
+          .lean();
       }
-      
+
       emitEvent("orderUpdated", updatedOrder);
 
       results.push({
@@ -246,17 +259,26 @@ export const markItemsReady = asyncHandler(async (req, res) => {
 
   const results = [];
   const now = new Date();
+  const orderIds = [...new Set(items.map((entry) => entry.orderId).filter(Boolean))];
+
+  const [dineInOrders, parcelOrders] = await Promise.all([
+    Order.find({ _id: { $in: orderIds } }),
+    ParcelOrder.find({ _id: { $in: orderIds } }),
+  ]);
+  const dineInById = new Map(dineInOrders.map((o) => [o._id.toString(), o]));
+  const parcelById = new Map(parcelOrders.map((o) => [o._id.toString(), o]));
 
   for (const { orderId, itemIds } of items) {
-    let order = await Order.findById(orderId);
+    let order = dineInById.get(orderId?.toString());
     let orderModelName = 'Order';
     if (!order) {
-        order = await ParcelOrder.findById(orderId);
-        orderModelName = 'ParcelOrder';
+      order = parcelById.get(orderId?.toString());
+      orderModelName = 'ParcelOrder';
     }
     if (!order) continue;
+    assertBranchAccess(order.branchId, req.user, "Order");
 
-    const itemsToComplete = order.items.filter(item => 
+    const itemsToComplete = order.items.filter(item =>
       itemIds.includes(item._id.toString()) && item.status === 'in-kitchen'
     );
 
@@ -271,11 +293,10 @@ export const markItemsReady = asyncHandler(async (req, res) => {
     });
 
     if (itemsToComplete.length > 0) {
-      // Check if all items in order are ready
       const allItemsReady = order.items
         .filter(i => i.status !== 'cancelled')
         .every(i => i.status === 'ready');
-      
+
       if (allItemsReady) {
         if (orderModelName === 'ParcelOrder') {
           order.orderStatus = 'ready';
@@ -287,12 +308,17 @@ export const markItemsReady = asyncHandler(async (req, res) => {
 
       await order.save();
 
-      // Emit a socket event for the order update
       let updatedOrder;
       if (orderModelName === 'Order') {
-        updatedOrder = await Order.findById(orderId).populate('items.menuItem', 'name price').populate('tableId', 'tableNumber').populate('waiterId', 'name');
+        updatedOrder = await Order.findById(orderId)
+          .populate('items.menuItem', 'name price')
+          .populate('tableId', 'tableNumber')
+          .populate('waiterId', 'name')
+          .lean();
       } else {
-        updatedOrder = await ParcelOrder.findById(orderId).populate('items.menuItem', 'name price');
+        updatedOrder = await ParcelOrder.findById(orderId)
+          .populate('items.menuItem', 'name price')
+          .lean();
       }
       emitEvent("orderUpdated", updatedOrder);
 
@@ -300,7 +326,7 @@ export const markItemsReady = asyncHandler(async (req, res) => {
         orderId,
         orderNumber: order.orderNumber,
         readyCount: itemsToComplete.length,
-        tableNumber: order.tableId?.tableNumber || 'Takeaway',
+        tableNumber: updatedOrder?.tableId?.tableNumber || 'Takeaway',
         allItemsReady
       });
     }
@@ -325,12 +351,24 @@ export const getKitchenStats = asyncHandler(async (req, res) => {
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
-  const orders = await Order.find({
-    branchId,
-    createdAt: { $gte: today, $lt: tomorrow }
-  });
+  const [orders, pendingOrders, inKitchenOrders] = await Promise.all([
+    Order.find({
+      branchId,
+      createdAt: { $gte: today, $lt: tomorrow }
+    })
+      .select('status items.status items.kitchenStartTime items.kitchenCompleteTime')
+      .lean(),
+    Order.countDocuments({
+      branchId,
+      status: "placed"
+    }),
+    Order.countDocuments({
+      branchId,
+      status: "in-kitchen"
+    }),
+  ]);
 
-  // Item-level statistics - MORE ACCURATE
+  // Item-level statistics
   let totalItems = 0;
   let itemsPlaced = 0;
   let itemsInKitchen = 0;
@@ -339,19 +377,12 @@ export const getKitchenStats = asyncHandler(async (req, res) => {
   let itemsCancelled = 0;
   let totalCookingTime = 0;
   let itemsWithCookingTime = 0;
-
-  // Order-level statistics for dashboard
-  const pendingOrders = await Order.countDocuments({ 
-    branchId, 
-    status: "placed" 
-  });
-  
-  const inKitchenOrders = await Order.countDocuments({ 
-    branchId, 
-    status: "in-kitchen" 
-  });
+  let completedToday = 0;
 
   orders.forEach(order => {
+    if (["ready", "served", "paid"].includes(order.status)) {
+      completedToday += 1;
+    }
     order.items.forEach(item => {
       totalItems++;
       
@@ -364,7 +395,7 @@ export const getKitchenStats = asyncHandler(async (req, res) => {
       }
 
       if (item.kitchenStartTime && item.kitchenCompleteTime) {
-        const cookingTime = (item.kitchenCompleteTime - item.kitchenStartTime) / 60000;
+        const cookingTime = (new Date(item.kitchenCompleteTime) - new Date(item.kitchenStartTime)) / 60000;
         totalCookingTime += cookingTime;
         itemsWithCookingTime++;
       }
@@ -378,9 +409,7 @@ export const getKitchenStats = asyncHandler(async (req, res) => {
       // Order-level stats
       pendingOrders,
       inKitchenOrders,
-      completedToday: orders.filter(o => 
-        ["ready", "served", "paid"].includes(o.status)
-      ).length,
+      completedToday,
 
       // Item-level stats
       totalItems,

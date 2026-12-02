@@ -54,6 +54,9 @@ const userSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+userSchema.index({ branchId: 1, isActive: 1 });
+userSchema.index({ role: 1 });
+
 const userModel = mongoose.models.User || mongoose.model('User', userSchema);
 
 export default userModel;

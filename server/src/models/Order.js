@@ -162,5 +162,6 @@ orderSchema.index({ branchId: 1, status: 1, createdAt: -1 });
 orderSchema.index({ branchId: 1, waiterId: 1, createdAt: -1 });
 orderSchema.index({ branchId: 1, 'items.status': 1, createdAt: 1 });
 orderSchema.index({ tableId: 1, createdAt: -1 });
+orderSchema.index({ branchId: 1, cashierId: 1, status: 1, createdAt: -1 });
 
 export default mongoose.model('Order', orderSchema);

@@ -67,12 +67,24 @@ const CreateOrder = () => {
     return () => cancelAnimationFrame(id);
   }, [fetchData]);
 
-  const filteredMenu = menuItems.filter(item => {
-    const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.description?.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
-    return matchesSearch && matchesCategory && item.availability;
-  });
+  const filteredMenu = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return menuItems.filter((item) => {
+      if (!item.availability) return false;
+      const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
+      if (!matchesCategory) return false;
+      if (!query) return true;
+      return (
+        item.name.toLowerCase().includes(query) ||
+        item.description?.toLowerCase().includes(query)
+      );
+    });
+  }, [menuItems, searchTerm, selectedCategory]);
+
+  const cartById = useMemo(
+    () => new Map(cart.map((item) => [item._id, item])),
+    [cart],
+  );
 
   const addToCart = (item) => {
     const existingItem = cart.find(cartItem => cartItem._id === item._id);
@@ -352,7 +364,7 @@ const CreateOrder = () => {
         <div className="p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-4">
             {filteredMenu.map(item => {
-              const cartItem = cart.find(c => c._id === item._id);
+              const cartItem = cartById.get(item._id);
 
               return (
                 <div
@@ -363,6 +375,8 @@ const CreateOrder = () => {
                     <img
                       src={item.image}
                       alt={item.name}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                     />
                     <div className="absolute top-2 right-2 bg-orange-500 text-white px-3 py-1 rounded-full font-bold text-sm shadow-lg">

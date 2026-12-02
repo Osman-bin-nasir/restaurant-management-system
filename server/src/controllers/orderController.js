@@ -181,20 +181,32 @@ export const getAllOrders = asyncHandler(async (req, res) => {
     { $project: { _id: 0 } }
   ]);
 
-  const [orders, total, stats] = await Promise.all([
+  const [orders, stats] = await Promise.all([
     ordersQuery,
-    Order.countDocuments(filter),
     statsQuery,
   ]);
+
+  const resolvedStats = stats[0] || {
+    total: 0,
+    placed: 0,
+    inKitchen: 0,
+    ready: 0,
+    served: 0,
+    paid: 0,
+    paidToday: 0,
+    totalRevenue: 0,
+    todayOrders: 0,
+  };
+  const total = resolvedStats.total;
 
   res.status(200).json({
     success: true,
     count: orders.length,
     total,
     totalPages: Math.ceil(total / limit),
-    currentPage: parseInt(page),
+    currentPage: page,
     orders,
-    stats: stats[0] || { total: 0, placed: 0, inKitchen: 0, ready: 0, served: 0, paid: 0, paidToday: 0, totalRevenue: 0, todayOrders: 0 },
+    stats: resolvedStats,
   });
 });
 
@@ -207,7 +219,8 @@ export const getOrderById = asyncHandler(async (req, res) => {
     .populate("waiterId", "name email")
     .populate("cashierId", "name email")
     .populate("tableId", "tableNumber capacity")
-    .populate("branchId", "name location");
+    .populate("branchId", "name location")
+    .lean();
 
   if (!order) throw new CustomError("Order not found", 404);
   assertBranchAccess(order.branchId, req.user, "Order");
@@ -428,7 +441,8 @@ export const getItemsByStatus = asyncHandler(async (req, res) => {
     .populate("items.menuItem", "name price cookingTime category")
     .populate("waiterId", "name")
     .populate("tableId", "tableNumber")
-    .sort({ createdAt: 1 });
+    .sort({ createdAt: 1 })
+    .lean();
 
   // Flatten items with order context
   const items = [];
@@ -481,11 +495,22 @@ export const addItemsToOrder = asyncHandler(async (req, res) => {
     throw new CustomError("Cannot add items to paid or cancelled orders", 400);
   }
 
-    // Validate and process items
+  // Batch-fetch all menu items in one round trip instead of N+1 queries
+  const requestedMenuItemIds = [...new Set(items.map((item) => item.menuItem).filter(Boolean))];
+  const menuItems = await MenuItem.find({ _id: { $in: requestedMenuItemIds } })
+    .select("name price availability")
+    .lean();
+  const menuItemsById = new Map(menuItems.map((item) => [item._id.toString(), item]));
+
+  // Validate and process items
   let additionalAmount = 0;
 
   for (const newItem of items) {
-    const menuItem = await MenuItem.findById(newItem.menuItem);
+    if (!newItem.menuItem || !Number.isFinite(Number(newItem.quantity)) || Number(newItem.quantity) <= 0) {
+      throw new CustomError("Invalid menu item or quantity", 400);
+    }
+
+    const menuItem = menuItemsById.get(newItem.menuItem.toString());
     if (!menuItem) throw new CustomError(`Menu item not found: ${newItem.menuItem}`, 404);
 
     if (!menuItem.availability) {
@@ -628,31 +653,37 @@ export const bulkUpdateItemStatus = asyncHandler(async (req, res) => {
   const results = [];
   const errors = [];
 
+  const uniqueOrderIds = [...new Set(updates.map((u) => u.orderId).filter(Boolean))];
+  const fetchedOrders = await Order.find({ _id: { $in: uniqueOrderIds } });
+  const ordersById = new Map(fetchedOrders.map((o) => [o._id.toString(), o]));
+
   for (const update of updates) {
     try {
-      const order = await Order.findById(update.orderId);
+      const order = ordersById.get(update.orderId?.toString());
       if (!order) {
         errors.push({ orderId: update.orderId, error: "Order not found" });
         continue;
       }
+      assertBranchAccess(order.branchId, req.user, "Order");
 
-      const itemsToUpdate = order.items.filter(item => 
+      const now = new Date();
+      const itemsToUpdate = order.items.filter(item =>
         update.itemIds.includes(item._id.toString())
       );
 
       itemsToUpdate.forEach(item => {
         if (isValidTransition(item.status, update.newStatus)) {
           item.status = update.newStatus;
-          
+
           if (update.newStatus === 'in-kitchen') {
-            item.kitchenStartTime = new Date();
+            item.kitchenStartTime = now;
           } else if (update.newStatus === 'ready') {
-            item.kitchenCompleteTime = new Date();
+            item.kitchenCompleteTime = now;
           }
 
           item.statusHistory.push({
             status: update.newStatus,
-            timestamp: new Date(),
+            timestamp: now,
             updatedBy: userId
           });
         }
@@ -662,10 +693,9 @@ export const bulkUpdateItemStatus = asyncHandler(async (req, res) => {
       await order.save();
 
       // Emit a socket event for each updated order
-      const updatedOrder = await Order.findById(update.orderId).populate(
-        "items.menuItem",
-        "name price cookingTime"
-      );
+      const updatedOrder = await Order.findById(update.orderId)
+        .populate("items.menuItem", "name price cookingTime")
+        .lean();
       emitEvent("orderUpdated", updatedOrder);
 
       results.push({

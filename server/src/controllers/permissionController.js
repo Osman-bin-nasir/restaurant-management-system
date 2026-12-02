@@ -16,7 +16,7 @@ export const createPermission = asyncHandler(async (req, res) => {
 
 // 📋 Get all permissions
 export const getAllPermissions = asyncHandler(async (req, res) => {
-  const permissions = await Permission.find();
+  const permissions = await Permission.find().lean();
   res.status(200).json({ success: true, permissions });
 });
 

@@ -15,7 +15,7 @@ export const createRole = asyncHandler(async (req, res) => {
   if (roleExists) throw new CustomError("Role already exists", 400);
 
   // ✅ Validate that all permissions exist
-  const validPermissions = await Permission.find({ _id: { $in: permissions } });
+  const validPermissions = await Permission.find({ _id: { $in: permissions } }).select('_id').lean();
   if (validPermissions.length !== permissions.length) {
     throw new CustomError("One or more invalid permissions provided", 400);
   }
@@ -23,7 +23,7 @@ export const createRole = asyncHandler(async (req, res) => {
   const role = await Role.create({ name, permissions });
   
   // Populate permissions in response
-  const populatedRole = await Role.findById(role._id).populate('permissions', 'name description');
+  const populatedRole = await Role.findById(role._id).populate('permissions', 'name description').lean();
   
   res.status(201).json({ 
     success: true, 
@@ -34,7 +34,7 @@ export const createRole = asyncHandler(async (req, res) => {
 
 // 📋 Get All Roles
 export const getAllRoles = asyncHandler(async (req, res) => {
-  const roles = await Role.find().populate('permissions', 'name description');
+  const roles = await Role.find().populate('permissions', 'name description').lean();
   res.status(200).json({ success: true, roles });
 });
 
@@ -42,7 +42,7 @@ export const getAllRoles = asyncHandler(async (req, res) => {
 export const getRoleById = asyncHandler(async (req, res) => {
   const { id } = req.params;
   
-  const role = await Role.findById(id).populate('permissions', 'name description');
+  const role = await Role.findById(id).populate('permissions', 'name description').lean();
   if (!role) throw new CustomError("Role not found", 404);
   
   res.status(200).json({ success: true, role });

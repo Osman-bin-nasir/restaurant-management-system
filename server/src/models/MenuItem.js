@@ -13,5 +13,6 @@ const menuItemSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 menuItemSchema.index({ name: 1, branchId: 1 }, { unique: true });
+menuItemSchema.index({ branchId: 1, availability: 1, category: 1 });
 
 export default mongoose.model('MenuItem', menuItemSchema);

@@ -236,44 +236,54 @@ export const getDailySummary = asyncHandler(async (req, res) => {
     createdAt: { $gte: today, $lt: tomorrow }
   };
 
-  // Get all paid orders for today
-  const orders = await Order.find(filter);
+  // Get all paid orders for today with minimal projection
+  const orders = await Order.find(filter)
+    .select("type cashierId payment.amount payment.discount payment.method")
+    .lean();
 
-  // Calculate statistics
+  // Compute all metrics in a single pass
   const totalOrders = orders.length;
-  const totalSales = orders.reduce((sum, order) => sum + (order.payment?.amount || 0), 0);
-  const totalDiscount = orders.reduce((sum, order) => sum + (order.payment?.discount || 0), 0);
-  const averageOrderValue = totalOrders > 0 ? Math.round(totalSales / totalOrders) : 0;
-
-  // Payment method breakdown
+  let totalSales = 0;
+  let totalDiscount = 0;
   const paymentBreakdown = {};
-  orders.forEach(order => {
-    const method = order.payment?.method || "unknown";
-    if (!paymentBreakdown[method]) {
-      paymentBreakdown[method] = { count: 0, amount: 0 };
-    }
-    paymentBreakdown[method].count++;
-    paymentBreakdown[method].amount += order.payment?.amount || 0;
-  });
-
-  // Order type breakdown
   const typeBreakdown = {
     "dine-in": { count: 0, amount: 0 },
     "parcel": { count: 0, amount: 0 }
   };
-  orders.forEach(order => {
-    typeBreakdown[order.type].count++;
-    typeBreakdown[order.type].amount += order.payment?.amount || 0;
-  });
+  let cashierOrdersCount = 0;
+  let cashierCollected = 0;
+  const cashierIdStr = cashierId.toString();
 
-  // Cashier-specific stats
-  const cashierOrders = orders.filter(o => o.cashierId?.toString() === cashierId.toString());
+  for (const order of orders) {
+    const amount = order.payment?.amount || 0;
+    const discount = order.payment?.discount || 0;
+    const method = order.payment?.method || "unknown";
+
+    totalSales += amount;
+    totalDiscount += discount;
+
+    if (!paymentBreakdown[method]) {
+      paymentBreakdown[method] = { count: 0, amount: 0 };
+    }
+    paymentBreakdown[method].count += 1;
+    paymentBreakdown[method].amount += amount;
+
+    if (typeBreakdown[order.type]) {
+      typeBreakdown[order.type].count += 1;
+      typeBreakdown[order.type].amount += amount;
+    }
+
+    if (order.cashierId?.toString() === cashierIdStr) {
+      cashierOrdersCount += 1;
+      cashierCollected += amount;
+    }
+  }
+
+  const averageOrderValue = totalOrders > 0 ? Math.round(totalSales / totalOrders) : 0;
   const cashierStats = {
-    ordersProcessed: cashierOrders.length,
-    totalCollected: cashierOrders.reduce((sum, o) => sum + (o.payment?.amount || 0), 0),
-    averageTransaction: cashierOrders.length > 0 
-      ? Math.round(cashierOrders.reduce((sum, o) => sum + (o.payment?.amount || 0), 0) / cashierOrders.length)
-      : 0
+    ordersProcessed: cashierOrdersCount,
+    totalCollected: cashierCollected,
+    averageTransaction: cashierOrdersCount > 0 ? Math.round(cashierCollected / cashierOrdersCount) : 0
   };
 
   res.status(200).json({
@@ -307,39 +317,41 @@ export const getCashierStats = asyncHandler(async (req, res) => {
     branchId,
     status: "paid",
     createdAt: { $gte: today, $lt: tomorrow }
-  });
+  })
+    .select("createdAt payment.amount payment.discount payment.method payment.paidAt")
+    .lean();
 
-  // Calculate stats
+  // Compute all stats in a single pass
   const totalOrders = orders.length;
-  const totalAmount = orders.reduce((sum, order) => sum + (order.payment?.amount || 0), 0);
-  const totalDiscount = orders.reduce((sum, order) => sum + (order.payment?.discount || 0), 0);
-  const averageTransaction = totalOrders > 0 
-    ? Math.round(totalAmount / totalOrders)
-    : 0;
-
-  // Payment method breakdown
+  let totalAmount = 0;
+  let totalDiscount = 0;
   const paymentMethods = {};
-  orders.forEach(order => {
-    const method = order.payment?.method || "unknown";
-    paymentMethods[method] = (paymentMethods[method] || 0) + 1;
-  });
-
-  // Hourly breakdown
-  const hourlyBreakdown = Array(24).fill(0).map((_, hour) => ({
+  const hourlyBreakdown = Array.from({ length: 24 }, (_, hour) => ({
     hour,
     count: 0,
     amount: 0
   }));
 
-  orders.forEach(order => {
+  for (const order of orders) {
+    const amount = order.payment?.amount || 0;
+    const discount = order.payment?.discount || 0;
+    const method = order.payment?.method || "unknown";
+
+    totalAmount += amount;
+    totalDiscount += discount;
+    paymentMethods[method] = (paymentMethods[method] || 0) + 1;
+
     const paidAt = order.payment?.paidAt || order.createdAt;
-    if (!paidAt) return;
-    const hour = new Date(paidAt).getHours();
-    if (Number.isInteger(hour) && hour >= 0 && hour < 24) {
-      hourlyBreakdown[hour].count++;
-      hourlyBreakdown[hour].amount += order.payment?.amount || 0;
+    if (paidAt) {
+      const hour = new Date(paidAt).getHours();
+      if (Number.isInteger(hour) && hour >= 0 && hour < 24) {
+        hourlyBreakdown[hour].count += 1;
+        hourlyBreakdown[hour].amount += amount;
+      }
     }
-  });
+  }
+
+  const averageTransaction = totalOrders > 0 ? Math.round(totalAmount / totalOrders) : 0;
 
   res.status(200).json({
     success: true,
