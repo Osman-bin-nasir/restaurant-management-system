@@ -1,12 +1,12 @@
 import Menu from "../models/MenuItem.js";
 import CustomError from "../utils/customError.js";
+import { uploadImageBuffer } from "../config/multer.js";
 
 export const createMenuItem = async (req, res, next) => {
   try {
     const { name, category, price, description, branchId } = req.body;
 
-    // Cloudinary upload result automatically attached by multer
-    const imageUrl = req.file?.path || null;
+    const imageUrl = req.file ? await uploadImageBuffer(req.file) : null;
 
     const newItem = await Menu.create({
       name,
@@ -53,8 +53,8 @@ export const updateMenuItem = async (req, res, next) => {
 
     const updateData = { name, category, price, description, branchId };
 
-    if (req.file?.path) {
-      updateData.image = req.file.path; // new image uploaded
+    if (req.file) {
+      updateData.image = await uploadImageBuffer(req.file); // new image uploaded
     }
 
     const menu = await Menu.findByIdAndUpdate(req.params.id, updateData, { new: true });

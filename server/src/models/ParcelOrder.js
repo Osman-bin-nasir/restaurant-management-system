@@ -142,10 +142,9 @@ parcelOrderSchema.methods.updateOrderStatus = function() {
   }
 };
 
-// Pre-save middleware
-parcelOrderSchema.pre('save', function(next) {
+// Pre-save middleware (Mongoose 9 compatible synchronous hook)
+parcelOrderSchema.pre('save', function() {
   this.calculateTotals();
-  next();
 });
 
 parcelOrderSchema.index({ branchId: 1, orderStatus: 1, createdAt: -1 });
