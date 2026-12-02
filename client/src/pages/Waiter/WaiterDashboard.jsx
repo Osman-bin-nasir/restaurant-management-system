@@ -206,7 +206,7 @@ const WaiterDashboard = () => {
         </button>
 
         <button
-          onClick={() => navigate('/waiter/tables')}
+          onClick={() => navigate('/waiter/orders/create')}
           className="bg-gradient-to-r from-blue-500 to-purple-500 text-white p-6 rounded-2xl shadow-lg hover:shadow-xl transition-all flex items-center justify-between group"
         >
           <div className="flex items-center gap-4">
@@ -250,7 +250,13 @@ const WaiterDashboard = () => {
               <div
                 key={order._id}
                 className="flex items-center justify-between p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
-                onClick={() => navigate(`/orders/${order._id}`)}
+                onClick={() =>
+                  navigate(
+                    order.tableId?._id
+                      ? `/waiter/tables/${order.tableId._id}`
+                      : '/waiter/orders'
+                  )
+                }
               >
                 <div className="flex items-center gap-4">
                   <div className="bg-white p-3 rounded-lg shadow-sm">

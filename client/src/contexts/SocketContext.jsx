@@ -1,39 +1,54 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { useAuth } from './AuthContext'; // Import useAuth
+import { useAuth } from './AuthContext';
 import { SOCKET_URL } from '../config/api.js';
+import axios from '../api/axios.js';
 
 const SocketContext = createContext();
 
 // eslint-disable-next-line react-refresh/only-export-components
-export const useSocket = () => {
-  return useContext(SocketContext);
-};
+export const useSocket = () => useContext(SocketContext);
 
 export const SocketProvider = ({ children }) => {
   const [socket, setSocket] = useState(null);
-  const { user } = useAuth(); // Get user from AuthContext
+  const { user } = useAuth();
+  const userId = user?.id;
 
   useEffect(() => {
     let disposed = false;
     let activeSocket = null;
 
-    if (user) { // Only connect if user is authenticated
-      import('socket.io-client').then(({ default: io }) => {
+    if (!userId) {
+      return undefined;
+    }
+
+    const connectSocket = async () => {
+      try {
+        const [{ default: io }, tokenRes] = await Promise.all([
+          import('socket.io-client'),
+          axios.get('/auth/socket-token', { cacheTtl: 0 }).catch(() => null),
+        ]);
+
         if (disposed) return;
+
+        const socketToken = tokenRes?.data?.token;
         activeSocket = io(SOCKET_URL, {
           withCredentials: true,
-          query: { userId: user.id },
+          auth: socketToken ? { token: socketToken } : undefined,
         });
         setSocket(activeSocket);
-      });
-    }
+      } catch (error) {
+        console.error('Failed to initialize socket connection:', error);
+      }
+    };
+
+    connectSocket();
 
     return () => {
       disposed = true;
       activeSocket?.close();
       setSocket(null);
     };
-  }, [user]); // Re-connect if user changes
+  }, [userId]);
 
   return (
     <SocketContext.Provider value={socket}>

@@ -2,8 +2,9 @@ import Order from "../models/Order.js";
 import ParcelOrder from "../models/ParcelOrder.js";
 import MenuItem from "../models/MenuItem.js";
 import CustomError from "../utils/customError.js";
-import { getIo } from "../utils/socket.js";
+import { emitEvent } from "../utils/socket.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
+import { assertBranchAccess } from "../utils/helpers.js";
 
 // ====================== GET KITCHEN QUEUE (ITEM-BASED) ======================
 /**
@@ -80,9 +81,10 @@ export const getKitchenQueue = asyncHandler(async (req, res) => {
         if (item.status === 'placed') {
           queue.newItems.push(itemData);
         } else if (item.status === 'in-kitchen') {
-          const timeInKitchen = Math.floor((now - item.kitchenStartTime) / 60000);
+          const startedAt = item.kitchenStartTime ? new Date(item.kitchenStartTime) : order.createdAt;
+          const timeInKitchen = startedAt ? Math.max(0, Math.floor((now - startedAt) / 60000)) : 0;
           const cookingTime = item.menuItem?.cookingTime || 15;
-          
+
           if (timeInKitchen >= cookingTime * 0.8) {
             queue.almostReady.push(itemData);
           } else {
@@ -123,9 +125,10 @@ export const getKitchenQueue = asyncHandler(async (req, res) => {
         if (item.status === 'placed') {
           queue.newItems.push(itemData);
         } else if (item.status === 'in-kitchen') {
-          const timeInKitchen = Math.floor((now - item.kitchenStartTime) / 60000);
+          const startedAt = item.kitchenStartTime ? new Date(item.kitchenStartTime) : order.createdAt;
+          const timeInKitchen = startedAt ? Math.max(0, Math.floor((now - startedAt) / 60000)) : 0;
           const cookingTime = item.menuItem?.cookingTime || 15;
-          
+
           if (timeInKitchen >= cookingTime * 0.8) {
             queue.almostReady.push(itemData);
           } else {
@@ -211,7 +214,7 @@ export const startCookingItems = asyncHandler(async (req, res) => {
         updatedOrder = await ParcelOrder.findById(orderId).populate('items.menuItem', 'name price');
       }
       
-      getIo().emit("orderUpdated", updatedOrder);
+      emitEvent("orderUpdated", updatedOrder);
 
       results.push({
         orderId,
@@ -291,7 +294,7 @@ export const markItemsReady = asyncHandler(async (req, res) => {
       } else {
         updatedOrder = await ParcelOrder.findById(orderId).populate('items.menuItem', 'name price');
       }
-      getIo().emit("orderUpdated", updatedOrder);
+      emitEvent("orderUpdated", updatedOrder);
 
       results.push({
         orderId,
@@ -388,11 +391,11 @@ export const getKitchenStats = asyncHandler(async (req, res) => {
       cancelledItems: itemsCancelled,
       
       // Performance metrics
-      averageCookingTime: itemsWithCookingTime > 0 
-        ? Math.round(totalCookingTime / itemsWithCookingTime) 
+      averageCookingTime: itemsWithCookingTime > 0
+        ? Math.round(totalCookingTime / itemsWithCookingTime)
         : 0,
-      completionRate: totalItems > 0 
-        ? Math.round(((itemsServed / (totalItems - itemsCancelled)) * 100)) 
+      completionRate: totalItems - itemsCancelled > 0
+        ? Math.round((itemsServed / (totalItems - itemsCancelled)) * 100)
         : 0
     }
   });
@@ -434,6 +437,7 @@ export const startPreparingOrder = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   if (order.status !== "placed") {
     throw new CustomError("Can only start preparing orders in 'placed' status", 400);
@@ -459,6 +463,8 @@ export const startPreparingOrder = asyncHandler(async (req, res) => {
     .populate("items.menuItem", "name cookingTime")
     .populate("tableId", "tableNumber");
 
+  emitEvent("orderUpdated", updatedOrder);
+
   res.status(200).json({
     success: true,
     message: "Order preparation started",
@@ -472,6 +478,7 @@ export const markOrderReady = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   if (order.status !== "in-kitchen") {
     throw new CustomError("Can only mark 'in-kitchen' orders as ready", 400);
@@ -497,6 +504,8 @@ export const markOrderReady = asyncHandler(async (req, res) => {
     .populate("items.menuItem", "name")
     .populate("waiterId", "name")
     .populate("tableId", "tableNumber");
+
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,

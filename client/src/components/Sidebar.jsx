@@ -238,18 +238,14 @@ const Sidebar = () => {
         label: 'Kitchen Dashboard',
         icon: ChefHat,
         path: '/kitchen/dashboard'
-      },
+      }
+    ],
+    chef: [
       {
-        id: 'order-queue',
-        label: 'Order Queue',
-        icon: ClipboardList,
-        path: '/kitchen/orders'
-      },
-      {
-        id: 'menu',
-        label: 'Menu Items',
-        icon: Utensils,
-        path: '/kitchen/menu'
+        id: 'dashboard',
+        label: 'Kitchen Dashboard',
+        icon: ChefHat,
+        path: '/kitchen/dashboard'
       }
     ]
   };

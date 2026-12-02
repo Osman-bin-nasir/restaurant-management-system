@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 import CustomError from '../utils/customError.js';
+import { escapeRegex } from '../utils/helpers.js';
 
 /** Builds the shared order-list filter while enforcing waiter ownership. */
 export const buildOrderFilter = ({ query = {}, user = {} } = {}) => {
@@ -12,6 +13,13 @@ export const buildOrderFilter = ({ query = {}, user = {} } = {}) => {
   if (query.status) filter.status = query.status;
   if (query.type) filter.type = query.type;
 
+  if (query.tableId) {
+    if (!mongoose.isValidObjectId(query.tableId)) {
+      throw new CustomError('Invalid table ID', 400);
+    }
+    filter.tableId = query.tableId;
+  }
+
   const waiterId = user.role === 'waiter' ? user.id : query.waiterId;
   if (waiterId) {
     if (!mongoose.isValidObjectId(waiterId)) {
@@ -21,7 +29,7 @@ export const buildOrderFilter = ({ query = {}, user = {} } = {}) => {
   }
 
   if (query.searchTerm) {
-    const searchRegex = new RegExp(query.searchTerm, 'i');
+    const searchRegex = new RegExp(escapeRegex(query.searchTerm), 'i');
     filter.$or = [
       { orderNumber: searchRegex },
       { customerName: searchRegex },

@@ -25,10 +25,6 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    fetchDashboardStats();
-  }, []);
-
   const fetchDashboardStats = async () => {
     try {
       setLoading(true);
@@ -39,7 +35,6 @@ const Dashboard = () => {
         throw new Error('Dashboard summary response was invalid');
       }
       setStats(response.data.stats);
-
     } catch (error) {
       console.error('Failed to fetch stats:', error);
       setError('Failed to load dashboard data');
@@ -47,6 +42,13 @@ const Dashboard = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      fetchDashboardStats();
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
 
   const statCards = [
     {

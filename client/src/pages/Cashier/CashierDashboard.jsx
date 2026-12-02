@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { 
   CreditCard, 
-  DollarSign, 
+  IndianRupee, 
   Receipt,
   TrendingUp,
   Clock,
@@ -17,7 +17,7 @@ import {
   Table2
 } from 'lucide-react';
 import axios from '../../api/axios';
-import toast, { Toaster } from 'react-hot-toast';
+import toast from 'react-hot-toast';
 import { useSocket } from '../../contexts/SocketContext';
 
 const CashierDashboard = () => {
@@ -37,44 +37,11 @@ const CashierDashboard = () => {
   const [showBillModal, setShowBillModal] = useState(false);
   const socket = useSocket();
 
-  useEffect(() => {
-    fetchCashierData();
-    const interval = setInterval(fetchCashierData, 30000); // Refresh every 30s
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    if (socket) {
-
-      socket.on('orderUpdated', (updatedOrder) => {
-        if (updatedOrder.status === 'served') {
-            setPendingOrders((prevOrders) => {
-                const existingOrder = prevOrders.find(order => order._id === updatedOrder._id);
-                if (existingOrder) {
-                    return prevOrders.map(order => order._id === updatedOrder._id ? updatedOrder : order);
-                } else {
-                    return [updatedOrder, ...prevOrders];
-                }
-            });
-        } else {
-            setPendingOrders((prevOrders) =>
-                prevOrders.filter((order) => order._id !== updatedOrder._id)
-            );
-        }
-      });
-
-      return () => {
-        
-        socket.off('orderUpdated');
-      };
-    }
-  }, [socket]);
-
-  const fetchCashierData = async () => {
+  const fetchCashierData = useCallback(async ({ silent = false } = {}) => {
     try {
       const [statsRes, ordersRes] = await Promise.all([
-        axios.get('/cashier/stats/today'),
-        axios.get('/orders', { params: { status: 'served' } })
+        axios.get('/cashier/stats/today', { cacheTtl: 0 }),
+        axios.get('/orders', { params: { status: 'served' }, cacheTtl: 0 })
       ]);
 
       setStats(statsRes.data?.stats || {
@@ -87,18 +54,56 @@ const CashierDashboard = () => {
       setPendingOrders(ordersRes.data?.orders || []);
     } catch (error) {
       console.error('Failed to fetch cashier data:', error);
-      toast.error('Failed to load data');
+      if (!silent) toast.error('Failed to load data');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      fetchCashierData();
+    });
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchCashierData({ silent: true });
+    }, 30000);
+    return () => {
+      cancelAnimationFrame(id);
+      clearInterval(interval);
+    };
+  }, [fetchCashierData]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+
+    const handleOrderUpdated = (updatedOrder) => {
+      if (updatedOrder.status === 'served') {
+        setPendingOrders((prevOrders) => {
+          const existingOrder = prevOrders.find((order) => order._id === updatedOrder._id);
+          if (existingOrder) {
+            return prevOrders.map((order) => (order._id === updatedOrder._id ? updatedOrder : order));
+          }
+          return [updatedOrder, ...prevOrders];
+        });
+      } else {
+        setPendingOrders((prevOrders) =>
+          prevOrders.filter((order) => order._id !== updatedOrder._id)
+        );
+      }
+    };
+
+    socket.on('orderUpdated', handleOrderUpdated);
+    return () => {
+      socket.off('orderUpdated', handleOrderUpdated);
+    };
+  }, [socket]);
 
   const handleViewBill = async (order) => {
     try {
       const { data } = await axios.get(`/cashier/bill/${order._id}`);
       setSelectedOrder({ ...order, billDetails: data.bill });
       setShowBillModal(true);
-    } catch (error) {
+    } catch {
       toast.error('Failed to generate bill');
     }
   };
@@ -137,9 +142,7 @@ const CashierDashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-8">
-      <Toaster position="top-center" />
-      
+    <div className="min-h-screen bg-gray-50 p-6 sm:p-8">
       {/* Header */}
       <div className="mb-8">
         <div className="flex items-center justify-between mb-6">
@@ -175,7 +178,7 @@ const CashierDashboard = () => {
         <div className="bg-white rounded-2xl shadow-md p-6">
           <div className="flex items-center gap-3 mb-3">
             <div className="bg-green-500 p-3 rounded-xl">
-              <DollarSign className="text-white" size={24} />
+              <IndianRupee className="text-white" size={24} />
             </div>
             <p className="text-gray-600 text-sm font-medium">Total Amount</p>
           </div>

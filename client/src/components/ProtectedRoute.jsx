@@ -32,7 +32,7 @@ const ProtectedRoute = ({ children, allowedRoles = [] }) => {
       chef: '/kitchen/dashboard'
     };
     
-    return <Navigate to={roleDashboards[user.role] || '/login'} replace />;
+    return <Navigate to={roleDashboards[user.role] || '/auth/login'} replace />;
   }
 
   // Authorized - render children
