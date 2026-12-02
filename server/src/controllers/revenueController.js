@@ -131,73 +131,76 @@ export const getDailyRevenue = asyncHandler(async (req, res) => {
     createdAt: { $gte: targetDate, $lt: nextDay }
   };
 
-  // Aggregate revenue data
-  const revenueData = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: null,
-        totalOrders: { $sum: 1 },
-        totalRevenue: { $sum: "$payment.amount" },
-        totalDiscount: { $sum: "$payment.discount" },
-        grossRevenue: { $sum: "$totalAmount" },
-        averageOrderValue: { $avg: "$payment.amount" }
+  const [orderFacets, dailyExpenses] = await Promise.all([
+    Order.aggregate([
+      { $match: filter },
+      {
+        $facet: {
+          revenueData: [
+            {
+              $group: {
+                _id: null,
+                totalOrders: { $sum: 1 },
+                totalRevenue: { $sum: "$payment.amount" },
+                totalDiscount: { $sum: "$payment.discount" },
+                grossRevenue: { $sum: "$totalAmount" },
+                averageOrderValue: { $avg: "$payment.amount" }
+              }
+            }
+          ],
+          paymentBreakdown: [
+            {
+              $group: {
+                _id: "$payment.method",
+                count: { $sum: 1 },
+                total: { $sum: "$payment.amount" }
+              }
+            }
+          ],
+          typeBreakdown: [
+            {
+              $group: {
+                _id: "$type",
+                count: { $sum: 1 },
+                total: { $sum: "$payment.amount" }
+              }
+            }
+          ],
+          hourlyBreakdown: [
+            {
+              $group: {
+                _id: { $hour: "$createdAt" },
+                orders: { $sum: 1 },
+                revenue: { $sum: "$payment.amount" }
+              }
+            },
+            { $sort: { _id: 1 } }
+          ]
+        }
       }
-    }
+    ]),
+    Expense.aggregate([
+      {
+        $match: {
+          branchId: new mongoose.Types.ObjectId(branchId),
+          date: { $gte: targetDate, $lt: nextDay }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalExpenses: { $sum: "$amount" }
+        }
+      }
+    ])
   ]);
 
-  // Get payment method breakdown
-  const paymentBreakdown = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: "$payment.method",
-        count: { $sum: 1 },
-        total: { $sum: "$payment.amount" }
-      }
-    }
-  ]);
-
-  // Get order type breakdown
-  const typeBreakdown = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: "$type",
-        count: { $sum: 1 },
-        total: { $sum: "$payment.amount" }
-      }
-    }
-  ]);
-
-  // Get hourly breakdown
-  const hourlyBreakdown = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: { $hour: "$createdAt" },
-        orders: { $sum: 1 },
-        revenue: { $sum: "$payment.amount" }
-      }
-    },
-    { $sort: { _id: 1 } }
-  ]);
-
-  // Get expenses for the day
-  const dailyExpenses = await Expense.aggregate([
-    {
-      $match: {
-        branchId: new mongoose.Types.ObjectId(branchId),
-        date: { $gte: targetDate, $lt: nextDay }
-      }
-    },
-    {
-      $group: {
-        _id: null,
-        totalExpenses: { $sum: "$amount" }
-      }
-    }
-  ]);
+  const {
+    revenueData = [],
+    paymentBreakdown = [],
+    typeBreakdown = [],
+    hourlyBreakdown = [],
+  } = orderFacets[0] || {};
 
   const revenue = revenueData[0] || {
     totalOrders: 0,
@@ -260,86 +263,88 @@ export const getMonthlyRevenue = asyncHandler(async (req, res) => {
     createdAt: { $gte: startDate, $lt: endDate }
   };
 
-  // Monthly summary
-  const monthlySummary = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: null,
-        totalOrders: { $sum: 1 },
-        totalRevenue: { $sum: "$payment.amount" },
-        totalDiscount: { $sum: "$payment.discount" },
-        grossRevenue: { $sum: "$totalAmount" },
-        averageOrderValue: { $avg: "$payment.amount" }
-      }
-    }
-  ]);
-
-  // Daily breakdown for the month
-  const dailyBreakdown = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: { $dayOfMonth: "$createdAt" },
-        orders: { $sum: 1 },
-        revenue: { $sum: "$payment.amount" },
-        discount: { $sum: "$payment.discount" }
-      }
-    },
-    { $sort: { _id: 1 } }
-  ]);
-
-  // Top selling items for the month
-  const topItems = await Order.aggregate([
-    { $match: filter },
-    { $unwind: "$items" },
-    {
-      $group: {
-        _id: "$items.menuItem",
-        totalQuantity: { $sum: "$items.quantity" },
-        totalRevenue: {
-          $sum: {
-            $multiply: ["$items.quantity", { $ifNull: ["$items.priceAtOrder", 0] }]
-          }
+  const [monthlyOrderFacets, topItems, monthlyExpenses] = await Promise.all([
+    Order.aggregate([
+      { $match: filter },
+      {
+        $facet: {
+          monthlySummary: [
+            {
+              $group: {
+                _id: null,
+                totalOrders: { $sum: 1 },
+                totalRevenue: { $sum: "$payment.amount" },
+                totalDiscount: { $sum: "$payment.discount" },
+                grossRevenue: { $sum: "$totalAmount" },
+                averageOrderValue: { $avg: "$payment.amount" }
+              }
+            }
+          ],
+          dailyBreakdown: [
+            {
+              $group: {
+                _id: { $dayOfMonth: "$createdAt" },
+                orders: { $sum: 1 },
+                revenue: { $sum: "$payment.amount" },
+                discount: { $sum: "$payment.discount" }
+              }
+            },
+            { $sort: { _id: 1 } }
+          ]
         }
       }
-    },
-    { $sort: { totalQuantity: -1 } },
-    { $limit: 10 },
-    {
-      $lookup: {
-        from: "menuitems",
-        localField: "_id",
-        foreignField: "_id",
-        as: "itemDetails"
+    ]),
+    Order.aggregate([
+      { $match: filter },
+      { $unwind: "$items" },
+      {
+        $group: {
+          _id: "$items.menuItem",
+          totalQuantity: { $sum: "$items.quantity" },
+          totalRevenue: {
+            $sum: {
+              $multiply: ["$items.quantity", { $ifNull: ["$items.priceAtOrder", 0] }]
+            }
+          }
+        }
+      },
+      { $sort: { totalQuantity: -1 } },
+      { $limit: 10 },
+      {
+        $lookup: {
+          from: "menuitems",
+          localField: "_id",
+          foreignField: "_id",
+          as: "itemDetails"
+        }
+      },
+      { $unwind: "$itemDetails" },
+      {
+        $project: {
+          name: "$itemDetails.name",
+          category: "$itemDetails.category",
+          quantity: "$totalQuantity",
+          revenue: { $round: ["$totalRevenue", 0] }
+        }
       }
-    },
-    { $unwind: "$itemDetails" },
-    {
-      $project: {
-        name: "$itemDetails.name",
-        category: "$itemDetails.category",
-        quantity: "$totalQuantity",
-        revenue: { $round: ["$totalRevenue", 0] }
+    ]),
+    Expense.aggregate([
+      {
+        $match: {
+          branchId: new mongoose.Types.ObjectId(branchId),
+          date: { $gte: startDate, $lt: endDate }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalExpenses: { $sum: "$amount" }
+        }
       }
-    }
+    ])
   ]);
 
-  // Monthly expenses
-  const monthlyExpenses = await Expense.aggregate([
-    {
-      $match: {
-        branchId: new mongoose.Types.ObjectId(branchId),
-        date: { $gte: startDate, $lt: endDate }
-      }
-    },
-    {
-      $group: {
-        _id: null,
-        totalExpenses: { $sum: "$amount" }
-      }
-    }
-  ]);
+  const { monthlySummary = [], dailyBreakdown = [] } = monthlyOrderFacets[0] || {};
 
   const summary = monthlySummary[0] || {
     totalOrders: 0,
@@ -393,107 +398,117 @@ export const getYearlyRevenue = asyncHandler(async (req, res) => {
     createdAt: { $gte: startDate, $lt: endDate }
   };
 
-  // Yearly summary
-  const yearlySummary = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: null,
-        totalOrders: { $sum: 1 },
-        totalRevenue: { $sum: "$payment.amount" },
-        totalDiscount: { $sum: "$payment.discount" },
-        grossRevenue: { $sum: "$totalAmount" },
-        averageOrderValue: { $avg: "$payment.amount" }
-      }
-    }
-  ]);
-
-  // Monthly breakdown for the year
-  const monthlyBreakdown = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: { $month: "$createdAt" },
-        orders: { $sum: 1 },
-        revenue: { $sum: "$payment.amount" },
-        discount: { $sum: "$payment.discount" }
-      }
-    },
-    { $sort: { _id: 1 } }
-  ]);
-
-  // Quarterly breakdown
-  const quarterlyBreakdown = await Order.aggregate([
-    { $match: filter },
-    {
-      $group: {
-        _id: { 
-          $ceil: { $divide: [{ $month: "$createdAt" }, 3] } 
-        },
-        orders: { $sum: 1 },
-        revenue: { $sum: "$payment.amount" }
-      }
-    },
-    { $sort: { _id: 1 } }
-  ]);
-
-  // Category performance
-  const categoryPerformance = await Order.aggregate([
-    { $match: filter },
-    { $unwind: "$items" },
-    {
-      $lookup: {
-        from: "menuitems",
-        localField: "items.menuItem",
-        foreignField: "_id",
-        as: "menuItem"
-      }
-    },
-    { $unwind: "$menuItem" },
-    {
-      $group: {
-        _id: "$menuItem.category",
-        totalQuantity: { $sum: "$items.quantity" },
-        totalRevenue: { 
-          $sum: { $multiply: ["$items.quantity", "$menuItem.price"] } 
+  const [yearlyOrderFacets, categoryPerformance, yearlyExpenseFacets] = await Promise.all([
+    Order.aggregate([
+      { $match: filter },
+      {
+        $facet: {
+          yearlySummary: [
+            {
+              $group: {
+                _id: null,
+                totalOrders: { $sum: 1 },
+                totalRevenue: { $sum: "$payment.amount" },
+                totalDiscount: { $sum: "$payment.discount" },
+                grossRevenue: { $sum: "$totalAmount" },
+                averageOrderValue: { $avg: "$payment.amount" }
+              }
+            }
+          ],
+          monthlyBreakdown: [
+            {
+              $group: {
+                _id: { $month: "$createdAt" },
+                orders: { $sum: 1 },
+                revenue: { $sum: "$payment.amount" },
+                discount: { $sum: "$payment.discount" }
+              }
+            },
+            { $sort: { _id: 1 } }
+          ],
+          quarterlyBreakdown: [
+            {
+              $group: {
+                _id: {
+                  $ceil: { $divide: [{ $month: "$createdAt" }, 3] }
+                },
+                orders: { $sum: 1 },
+                revenue: { $sum: "$payment.amount" }
+              }
+            },
+            { $sort: { _id: 1 } }
+          ]
         }
       }
-    },
-    { $sort: { totalRevenue: -1 } }
+    ]),
+    Order.aggregate([
+      { $match: filter },
+      { $unwind: "$items" },
+      {
+        $lookup: {
+          from: "menuitems",
+          localField: "items.menuItem",
+          foreignField: "_id",
+          as: "menuItem"
+        }
+      },
+      { $unwind: "$menuItem" },
+      {
+        $group: {
+          _id: "$menuItem.category",
+          totalQuantity: { $sum: "$items.quantity" },
+          totalRevenue: {
+            $sum: {
+              $multiply: [
+                "$items.quantity",
+                { $ifNull: ["$items.priceAtOrder", "$menuItem.price"] }
+              ]
+            }
+          }
+        }
+      },
+      { $sort: { totalRevenue: -1 } }
+    ]),
+    Expense.aggregate([
+      {
+        $match: {
+          branchId: new mongoose.Types.ObjectId(branchId),
+          date: { $gte: startDate, $lt: endDate }
+        }
+      },
+      {
+        $facet: {
+          yearlyExpenses: [
+            {
+              $group: {
+                _id: null,
+                totalExpenses: { $sum: "$amount" }
+              }
+            }
+          ],
+          expenseBreakdown: [
+            {
+              $group: {
+                _id: "$category",
+                total: { $sum: "$amount" }
+              }
+            },
+            { $sort: { total: -1 } }
+          ]
+        }
+      }
+    ])
   ]);
 
-  // Yearly expenses
-  const yearlyExpenses = await Expense.aggregate([
-    {
-      $match: {
-        branchId: new mongoose.Types.ObjectId(branchId),
-        date: { $gte: startDate, $lt: endDate }
-      }
-    },
-    {
-      $group: {
-        _id: null,
-        totalExpenses: { $sum: "$amount" }
-      }
-    }
-  ]);
-
-  // Expense breakdown by category
-  const expenseBreakdown = await Expense.aggregate([
-    {
-      $match: {
-        branchId: new mongoose.Types.ObjectId(branchId),
-        date: { $gte: startDate, $lt: endDate }
-      }
-    },
-    {
-      $group: {
-        _id: "$category",
-        total: { $sum: "$amount" }
-      }
-    },
-    { $sort: { total: -1 } }
-  ]);
+  const {
+    yearlySummary = [],
+    monthlyBreakdown = [],
+    quarterlyBreakdown = [],
+  } = yearlyOrderFacets[0] || {};
+  const {
+    yearlyExpenses = [],
+    expenseBreakdown = [],
+  } = yearlyExpenseFacets[0] || {};
 
   const summary = yearlySummary[0] || {
     totalOrders: 0,
@@ -598,38 +613,38 @@ export const getRevenueComparison = asyncHandler(async (req, res) => {
     status: "paid"
   };
 
-  // Get current period data
-  const currentData = await Order.aggregate([
-    { 
-      $match: { 
-        ...baseFilter, 
-        createdAt: { $gte: currentStart, $lt: currentEnd } 
-      } 
-    },
-    {
-      $group: {
-        _id: null,
-        orders: { $sum: 1 },
-        revenue: { $sum: "$payment.amount" }
+  // Fetch current and previous periods concurrently
+  const [currentData, previousData] = await Promise.all([
+    Order.aggregate([
+      {
+        $match: {
+          ...baseFilter,
+          createdAt: { $gte: currentStart, $lt: currentEnd }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          orders: { $sum: 1 },
+          revenue: { $sum: "$payment.amount" }
+        }
       }
-    }
-  ]);
-
-  // Get previous period data
-  const previousData = await Order.aggregate([
-    { 
-      $match: { 
-        ...baseFilter, 
-        createdAt: { $gte: previousStart, $lt: previousEnd } 
-      } 
-    },
-    {
-      $group: {
-        _id: null,
-        orders: { $sum: 1 },
-        revenue: { $sum: "$payment.amount" }
+    ]),
+    Order.aggregate([
+      {
+        $match: {
+          ...baseFilter,
+          createdAt: { $gte: previousStart, $lt: previousEnd }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          orders: { $sum: 1 },
+          revenue: { $sum: "$payment.amount" }
+        }
       }
-    }
+    ])
   ]);
 
   const current = currentData[0] || { orders: 0, revenue: 0 };
@@ -674,46 +689,47 @@ export const getRevenueTrends = asyncHandler(async (req, res) => {
   startDate.setDate(startDate.getDate() - daysCount);
   startDate.setHours(0, 0, 0, 0);
 
-  const trends = await Order.aggregate([
-    {
-      $match: {
-        branchId: new mongoose.Types.ObjectId(branchId),
-        status: "paid",
-        createdAt: { $gte: startDate, $lte: endDate }
+  const [trends, dailyExpenses] = await Promise.all([
+    Order.aggregate([
+      {
+        $match: {
+          branchId: new mongoose.Types.ObjectId(branchId),
+          status: "paid",
+          createdAt: { $gte: startDate, $lte: endDate }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: "$createdAt" },
+            month: { $month: "$createdAt" },
+            day: { $dayOfMonth: "$createdAt" }
+          },
+          orders: { $sum: 1 },
+          revenue: { $sum: "$payment.amount" },
+          avgOrderValue: { $avg: "$payment.amount" }
+        }
+      },
+      { $sort: { "_id.year": 1, "_id.month": 1, "_id.day": 1 } }
+    ]),
+    Expense.aggregate([
+      {
+        $match: {
+          branchId: new mongoose.Types.ObjectId(branchId),
+          date: { $gte: startDate, $lte: endDate }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: "$date" },
+            month: { $month: "$date" },
+            day: { $dayOfMonth: "$date" }
+          },
+          totalExpenses: { $sum: "$amount" }
+        }
       }
-    },
-    {
-      $group: {
-        _id: {
-          year: { $year: "$createdAt" },
-          month: { $month: "$createdAt" },
-          day: { $dayOfMonth: "$createdAt" }
-        },
-        orders: { $sum: 1 },
-        revenue: { $sum: "$payment.amount" },
-        avgOrderValue: { $avg: "$payment.amount" }
-      }
-    },
-    { $sort: { "_id.year": 1, "_id.month": 1, "_id.day": 1 } }
-  ]);
-
-  const dailyExpenses = await Expense.aggregate([
-    {
-      $match: {
-        branchId: new mongoose.Types.ObjectId(branchId),
-        date: { $gte: startDate, $lte: endDate }
-      }
-    },
-    {
-      $group: {
-        _id: {
-          year: { $year: "$date" },
-          month: { $month: "$date" },
-          day: { $dayOfMonth: "$date" }
-        },
-        totalExpenses: { $sum: "$amount" }
-      }
-    }
+    ])
   ]);
 
   const expensesMap = new Map();

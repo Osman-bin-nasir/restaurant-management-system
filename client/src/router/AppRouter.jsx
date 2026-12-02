@@ -5,12 +5,8 @@ import Loader from '../components/Loader.jsx';
 import { useAuth } from '../contexts/AuthContext.jsx';
 
 const AppLayout = lazy(() => import('../layouts/AppLayout.jsx'));
-const AdminLayout = lazy(() => import('../layouts/AdminLayout.jsx'));
 const AuthLayout = lazy(() => import('../layouts/AuthLayout.jsx'));
-const CashierLayout = lazy(() => import('../layouts/CashierLayout.jsx'));
-const KitchenLayout = lazy(() => import('../layouts/KitchenLayout.jsx'));
-const WaiterLayout = lazy(() => import('../layouts/WaiterLayout.jsx'));
-const ManagerLayout = lazy(() => import('../layouts/ManagerLayout.jsx'));
+const RoleLayout = lazy(() => import('../layouts/RoleLayout.jsx'));
 const Login = lazy(() => import('../pages/Shared/Login.jsx'));
 const Register = lazy(() => import('../pages/Shared/Register.jsx'));
 const NotFound = lazy(() => import('../pages/Shared/NotFound.jsx'));
@@ -91,7 +87,7 @@ const AppRouter = () => {
             path="admin"
             element={
               <ProtectedRoute allowedRoles={['admin']}>
-                <AdminLayout />
+                <RoleLayout />
               </ProtectedRoute>
             }
           >
@@ -121,7 +117,7 @@ const AppRouter = () => {
             path="manager"
             element={
               <ProtectedRoute allowedRoles={['manager']}>
-                <ManagerLayout />
+                <RoleLayout />
               </ProtectedRoute>
             }
           >
@@ -139,7 +135,7 @@ const AppRouter = () => {
             path="cashier"
             element={
               <ProtectedRoute allowedRoles={['cashier']}>
-                <CashierLayout />
+                <RoleLayout />
               </ProtectedRoute>
             }
           >
@@ -154,7 +150,7 @@ const AppRouter = () => {
             path="kitchen"
             element={
               <ProtectedRoute allowedRoles={['chef']}>
-                <KitchenLayout />
+                <RoleLayout />
               </ProtectedRoute>
             }
           >
@@ -166,7 +162,7 @@ const AppRouter = () => {
             path="waiter"
             element={
               <ProtectedRoute allowedRoles={['waiter']}>
-                <WaiterLayout />
+                <RoleLayout />
               </ProtectedRoute>
             }
           >
