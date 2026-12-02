@@ -62,33 +62,29 @@ const AdminDashboard = () => {
       title: "Today's Orders",
       value: stats.todayOrders,
       icon: ShoppingBag,
-      iconBg: 'bg-sky-50 text-sky-600 ring-sky-100',
+      iconBg: 'bg-orange-50 text-orange-600',
       badge: `${stats.totalOrders} total`,
-      badgeStyle: 'bg-sky-50 text-sky-700',
     },
     {
       title: 'Total Revenue',
       value: `₹${(stats.totalRevenue || 0).toLocaleString('en-IN')}`,
       icon: IndianRupee,
-      iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-100',
+      iconBg: 'bg-green-50 text-green-600',
       badge: `${stats.paidOrdersCount || 0} paid`,
-      badgeStyle: 'bg-emerald-50 text-emerald-700',
     },
     {
       title: 'Active Tables',
       value: `${stats.occupiedTables || 0} / ${stats.totalTables || 0}`,
       icon: Table2,
-      iconBg: 'bg-orange-50 text-orange-600 ring-orange-100',
+      iconBg: 'bg-orange-50 text-orange-600',
       badge: `${stats.availableTables || 0} free`,
-      badgeStyle: 'bg-orange-50 text-orange-700',
     },
     {
       title: 'Occupancy Rate',
       value: `${stats.occupancyRate || 0}%`,
       icon: TrendingUp,
-      iconBg: 'bg-violet-50 text-violet-600 ring-violet-100',
+      iconBg: 'bg-orange-50 text-orange-600',
       badge: `${stats.reservedTables || 0} reserved`,
-      badgeStyle: 'bg-violet-50 text-violet-700',
     },
   ];
 
@@ -98,42 +94,36 @@ const AdminDashboard = () => {
       description: 'Inspect profit trends, top items, and payment breakdowns',
       to: '/admin/revenue-dashboard',
       icon: AreaChart,
-      accent: 'text-emerald-600 bg-emerald-50',
     },
     {
       title: 'Orders Console',
       description: 'Track live dine-in and parcel orders across all stages',
       to: '/admin/orders',
       icon: ShoppingBag,
-      accent: 'text-sky-600 bg-sky-50',
     },
     {
       title: 'Dine-in Floor',
       description: 'View live table status, seating, and active bills',
       to: '/admin/tables',
       icon: Grid3X3,
-      accent: 'text-orange-600 bg-orange-50',
     },
     {
       title: 'Menu Catalog',
       description: 'Update dishes, pricing, categories, and availability',
       to: '/admin/menu',
       icon: UtensilsCrossed,
-      accent: 'text-amber-600 bg-amber-50',
     },
     {
       title: 'Expense Ledger',
       description: 'Record inventory, utilities, and operating expenses',
       to: '/admin/expenses',
       icon: IndianRupee,
-      accent: 'text-rose-600 bg-rose-50',
     },
     {
       title: 'Staff & Roles',
       description: 'Manage team shifts, roles, and branch access',
       to: '/admin/users',
       icon: Users,
-      accent: 'text-indigo-600 bg-indigo-50',
     },
   ];
 
@@ -150,15 +140,15 @@ const AdminDashboard = () => {
 
   if (error) {
     return (
-      <div className="min-h-full bg-slate-50 p-6 sm:p-8">
-        <div className="max-w-lg mx-auto mt-12 bg-white border border-rose-200 rounded-2xl p-8 text-center shadow-sm">
-          <AlertCircle size={44} className="text-rose-500 mx-auto mb-3" />
-          <h2 className="text-lg font-bold text-slate-900">{error}</h2>
-          <p className="text-sm text-slate-500 mt-1">Check your connection and retry loading live stats.</p>
+      <div className="min-h-full bg-gray-50 p-6 sm:p-8">
+        <div className="max-w-lg mx-auto mt-12 bg-white border border-red-200 rounded-2xl p-8 text-center shadow-xs">
+          <AlertCircle size={44} className="text-red-500 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-gray-900">{error}</h2>
+          <p className="text-sm text-gray-500 mt-1">Check your connection and retry loading live stats.</p>
           <button
             type="button"
             onClick={fetchDashboardStats}
-            className="mt-5 px-5 py-2.5 bg-orange-600 text-white rounded-xl font-semibold hover:bg-orange-700 transition cursor-pointer"
+            className="mt-5 px-5 py-2.5 bg-orange-500 text-white rounded-xl font-semibold hover:bg-orange-600 transition cursor-pointer"
           >
             Try Again
           </button>
@@ -168,15 +158,14 @@ const AdminDashboard = () => {
   }
 
   return (
-    <div className="min-h-full bg-slate-50 p-5 sm:p-8 max-w-7xl mx-auto space-y-8 animate-fade-in">
-      {/* Header */}
+    <div className="min-h-full bg-gray-50 p-5 sm:p-8 max-w-7xl mx-auto space-y-8 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">{todayLabel}</p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 mt-1">
             Welcome back{user?.name ? `, ${user.name.split(' ')[0]}` : ''}
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-gray-500 mt-1">
             Live overview of orders, revenue, and dining floor capacity.
           </p>
         </div>
@@ -185,9 +174,9 @@ const AdminDashboard = () => {
           type="button"
           onClick={fetchDashboardStats}
           disabled={loading}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 shadow-xs transition cursor-pointer disabled:opacity-60"
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 hover:border-gray-300 shadow-xs transition cursor-pointer disabled:opacity-60"
         >
-          <RefreshCw size={16} className={loading ? 'animate-spin text-orange-500' : 'text-slate-500'} />
+          <RefreshCw size={16} className={loading ? 'animate-spin text-orange-500' : 'text-gray-500'} />
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
@@ -196,32 +185,32 @@ const AdminDashboard = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {loading && stats.totalOrders === 0 && stats.totalTables === 0
           ? Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="bg-white rounded-2xl border border-slate-200/80 p-6 animate-pulse space-y-4">
+              <div key={i} className="bg-white rounded-2xl border border-gray-200 p-6 animate-pulse space-y-4">
                 <div className="flex justify-between">
-                  <div className="h-11 w-11 rounded-xl bg-slate-200" />
-                  <div className="h-6 w-20 rounded-full bg-slate-100" />
+                  <div className="h-11 w-11 rounded-xl bg-gray-200" />
+                  <div className="h-6 w-20 rounded-full bg-gray-100" />
                 </div>
                 <div className="space-y-2">
-                  <div className="h-3.5 w-24 rounded bg-slate-100" />
-                  <div className="h-8 w-32 rounded bg-slate-200" />
+                  <div className="h-3.5 w-24 rounded bg-gray-100" />
+                  <div className="h-8 w-32 rounded bg-gray-200" />
                 </div>
               </div>
             ))
           : statCards.map((stat) => (
               <div
                 key={stat.title}
-                className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs hover:shadow-md hover:border-slate-300/80 transition-all"
+                className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs hover:shadow-sm hover:border-gray-300 transition-all"
               >
                 <div className="flex items-center justify-between mb-4">
-                  <div className={`p-3 rounded-xl ring-1 ${stat.iconBg}`}>
+                  <div className={`p-3 rounded-xl ${stat.iconBg}`}>
                     <stat.icon size={22} />
                   </div>
-                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${stat.badgeStyle}`}>
+                  <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-700">
                     {stat.badge}
                   </span>
                 </div>
-                <p className="text-sm font-medium text-slate-500">{stat.title}</p>
-                <p className="text-3xl font-extrabold tracking-tight text-slate-900 mt-1 tabular-nums">
+                <p className="text-sm font-medium text-gray-500">{stat.title}</p>
+                <p className="text-3xl font-bold tracking-tight text-gray-900 mt-1 tabular-nums">
                   {stat.value}
                 </p>
               </div>
@@ -229,11 +218,11 @@ const AdminDashboard = () => {
       </div>
 
       {/* Floor Occupancy Overview Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs">
+      <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900">Dining Floor Capacity</h2>
-            <p className="text-xs text-slate-500">Live distribution across all {stats.totalTables} tables</p>
+            <h2 className="text-base font-bold text-gray-900">Dining Floor Capacity</h2>
+            <p className="text-xs text-gray-500">Live distribution across all {stats.totalTables} tables</p>
           </div>
           <Link
             to="/admin/tables"
@@ -243,7 +232,7 @@ const AdminDashboard = () => {
           </Link>
         </div>
 
-        <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden flex">
+        <div className="h-3 w-full rounded-full bg-gray-100 overflow-hidden flex">
           {stats.totalTables > 0 ? (
             <>
               <div
@@ -253,60 +242,60 @@ const AdminDashboard = () => {
               />
               <div
                 style={{ width: `${reservedPct}%` }}
-                className="bg-sky-500 transition-all duration-500"
+                className="bg-gray-400 transition-all duration-500"
                 title={`Reserved: ${stats.reservedTables}`}
               />
               <div
                 style={{ width: `${availablePct}%` }}
-                className="bg-emerald-500 transition-all duration-500"
+                className="bg-green-500 transition-all duration-500"
                 title={`Available: ${stats.availableTables}`}
               />
             </>
           ) : (
-            <div className="w-full bg-slate-200" />
+            <div className="w-full bg-gray-200" />
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-6 text-xs font-medium text-slate-600">
+        <div className="mt-4 flex flex-wrap gap-6 text-xs font-medium text-gray-600">
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-orange-500" />
-            Occupied: <span className="font-bold text-slate-900 tabular-nums">{stats.occupiedTables}</span>
+            Occupied: <span className="font-bold text-gray-900 tabular-nums">{stats.occupiedTables}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-sky-500" />
-            Reserved: <span className="font-bold text-slate-900 tabular-nums">{stats.reservedTables}</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-gray-400" />
+            Reserved: <span className="font-bold text-gray-900 tabular-nums">{stats.reservedTables}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-            Available: <span className="font-bold text-slate-900 tabular-nums">{stats.availableTables}</span>
+            <span className="h-2.5 w-2.5 rounded-full bg-green-500" />
+            Available: <span className="font-bold text-gray-900 tabular-nums">{stats.availableTables}</span>
           </div>
         </div>
       </div>
 
       {/* Quick Actions */}
       <div>
-        <h2 className="text-base font-bold text-slate-900 mb-4">Quick Navigation</h2>
+        <h2 className="text-base font-bold text-gray-900 mb-4">Quick Navigation</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {quickActions.map((action) => (
             <Link
               key={action.to}
               to={action.to}
-              className="group bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs hover:shadow-md hover:border-orange-200 transition-all flex items-start gap-4"
+              className="group bg-white rounded-2xl border border-gray-200 p-5 shadow-xs hover:shadow-sm hover:border-orange-300 transition-all flex items-start gap-4"
             >
-              <div className={`p-3 rounded-xl shrink-0 ${action.accent}`}>
+              <div className="p-3 rounded-xl shrink-0 bg-gray-100 text-gray-700 group-hover:bg-orange-50 group-hover:text-orange-600 transition-colors">
                 <action.icon size={20} />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900 group-hover:text-orange-600 transition-colors">
+                  <h3 className="text-sm font-bold text-gray-900 group-hover:text-orange-600 transition-colors">
                     {action.title}
                   </h3>
                   <ArrowUpRight
                     size={16}
-                    className="text-slate-300 group-hover:text-orange-500 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
+                    className="text-gray-300 group-hover:text-orange-500 transition-colors shrink-0"
                   />
                 </div>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">{action.description}</p>
+                <p className="text-xs text-gray-500 mt-1 leading-relaxed">{action.description}</p>
               </div>
             </Link>
           ))}

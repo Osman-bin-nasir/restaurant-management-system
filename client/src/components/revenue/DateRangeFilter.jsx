@@ -38,16 +38,16 @@ const DateRangeFilter = ({ onDateChange, initialRange }) => {
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs">
+    <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-white rounded-2xl border border-gray-200 shadow-xs">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 text-slate-700">
+        <div className="flex items-center gap-2 text-gray-700">
           <div className="p-2 rounded-xl bg-orange-50 text-orange-600">
             <CalendarIcon size={18} />
           </div>
           <span className="text-sm font-bold">Period</span>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+        <div className="inline-flex rounded-xl bg-gray-100 p-1">
           {PRESETS.map((preset) => (
             <button
               key={preset.id}
@@ -55,8 +55,8 @@ const DateRangeFilter = ({ onDateChange, initialRange }) => {
               onClick={() => handlePresetClick(preset)}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
                 activePreset === preset.id
-                  ? 'bg-orange-500 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-orange-500 text-white'
+                  : 'text-gray-600 hover:text-gray-900'
               }`}
             >
               {preset.label}
@@ -74,9 +74,9 @@ const DateRangeFilter = ({ onDateChange, initialRange }) => {
             setActivePreset('custom');
           }}
           aria-label="Start date"
-          className="px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none"
+          className="px-3 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none"
         />
-        <span className="text-xs font-medium text-slate-400">to</span>
+        <span className="text-xs font-medium text-gray-400">to</span>
         <input
           type="date"
           value={endDate}
@@ -85,12 +85,12 @@ const DateRangeFilter = ({ onDateChange, initialRange }) => {
             setActivePreset('custom');
           }}
           aria-label="End date"
-          className="px-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none"
+          className="px-3 py-2 text-sm rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none"
         />
         <button
           type="button"
           onClick={handleApply}
-          className="px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-orange-500 to-orange-600 rounded-xl hover:from-orange-600 hover:to-orange-700 shadow-xs transition cursor-pointer"
+          className="px-4 py-2 text-sm font-semibold text-white bg-orange-500 rounded-xl hover:bg-orange-600 transition cursor-pointer"
         >
           Apply
         </button>
