@@ -1,393 +1,315 @@
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import { useSocket } from '../contexts/SocketContext.jsx';
 import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   UtensilsCrossed,
   Users,
   ShoppingBag,
-  Receipt,
   ChefHat,
-  DollarSign,
   Settings,
   LogOut,
-  ChevronDown,
-  ChevronRight,
-  Building2,
-  Shield,
-  TrendingUp,
   ClipboardList,
   Utensils,
   CreditCard,
   Table2,
   Grid3X3,
   X,
-  AlignLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   AreaChart,
-  IndianRupee
+  IndianRupee,
+  PlusCircle,
 } from 'lucide-react';
+import ProfileSettingsModal from './ProfileSettingsModal.jsx';
+import { useDialogFocus } from '../utils/useDialogFocus.js';
 
-const Sidebar = () => {
-  const [isCollapsed, setIsCollapsed] = useState(true);
-  const [openMenus, setOpenMenus] = useState({});
-  const [activeItem, setActiveItem] = useState(null);
+const NAVIGATION_ITEMS = {
+  admin: [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/admin/dashboard' },
+    { id: 'revenue-dashboard', label: 'Revenue & Analytics', icon: AreaChart, path: '/admin/revenue-dashboard' },
+    { id: 'orders', label: 'All Orders', icon: ShoppingBag, path: '/admin/orders' },
+    { id: 'tables', label: 'Dine-in Floor', icon: Grid3X3, path: '/admin/tables' },
+    { id: 'table-dashboard', label: 'Table Setup', icon: Table2, path: '/admin/table-dashboard' },
+    { id: 'menu', label: 'Menu Catalog', icon: UtensilsCrossed, path: '/admin/menu' },
+    { id: 'expenses', label: 'Expenses', icon: IndianRupee, path: '/admin/expenses' },
+    { id: 'users', label: 'Staff & Roles', icon: Users, path: '/admin/users' },
+  ],
+  manager: [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/manager/dashboard' },
+    { id: 'orders', label: 'All Orders', icon: ShoppingBag, path: '/manager/orders' },
+    { id: 'tables', label: 'Dine-in Floor', icon: Grid3X3, path: '/manager/tables' },
+    { id: 'table-dashboard', label: 'Table Setup', icon: Table2, path: '/manager/table-dashboard' },
+    { id: 'menu', label: 'Menu Catalog', icon: UtensilsCrossed, path: '/manager/menu' },
+    { id: 'expenses', label: 'Expenses', icon: IndianRupee, path: '/manager/expenses' },
+  ],
+  waiter: [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/waiter/dashboard' },
+    { id: 'tables', label: 'Dine-in Tables', icon: Table2, path: '/waiter/tables' },
+    { id: 'create-order', label: 'New Order', icon: PlusCircle, path: '/waiter/orders/create' },
+    { id: 'my-orders', label: 'My Orders', icon: ClipboardList, path: '/waiter/orders' },
+  ],
+  cashier: [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/cashier/dashboard' },
+    { id: 'pending-bills', label: 'Pending Bills', icon: CreditCard, path: '/cashier/pending-bills' },
+    { id: 'parcel', label: 'Parcel Counter', icon: Utensils, path: '/cashier/parcel-billing' },
+  ],
+  kitchen: [
+    { id: 'dashboard', label: 'Kitchen Display', icon: ChefHat, path: '/kitchen/dashboard' },
+  ],
+  chef: [
+    { id: 'dashboard', label: 'Kitchen Display', icon: ChefHat, path: '/kitchen/dashboard' },
+  ],
+};
+
+const Sidebar = ({ mobileOpen = false, onCloseMobile = () => {} }) => {
+  const [isCollapsed, setIsCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('sidebar:collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [showSettings, setShowSettings] = useState(false);
+  const mobileDrawerRef = useDialogFocus({ open: mobileOpen, onClose: onCloseMobile });
+
   const { user, logout } = useAuth();
+  const socket = useSocket();
   const location = useLocation();
+
+  const socketConnected = useSyncExternalStore(
+    (onStoreChange) => {
+      if (!socket) return () => {};
+      socket.on('connect', onStoreChange);
+      socket.on('disconnect', onStoreChange);
+      return () => {
+        socket.off('connect', onStoreChange);
+        socket.off('disconnect', onStoreChange);
+      };
+    },
+    () => Boolean(socket?.connected),
+    () => false,
+  );
+
+  const toggleCollapsed = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('sidebar:collapsed', String(next));
+      } catch {
+        // Ignore storage write errors in restricted browsing modes
+      }
+      return next;
+    });
+  };
 
   if (!user) {
     return (
-      <div className="flex h-screen bg-gray-50">
-        <aside className="bg-white border-r border-gray-200 w-72 flex flex-col animate-pulse">
-          {/* Header Skeleton */}
-          <div className="p-6 border-b border-gray-200">
-            <div className="flex items-center justify-between">
-              <div className="space-y-2">
-                <div className="h-8 w-32 bg-gray-300 rounded-lg"></div>
-                <div className="h-3 w-20 bg-gray-300 rounded"></div>
-              </div>
-              <div className="h-8 w-8 bg-gray-300 rounded-lg"></div>
-            </div>
-          </div>
-
-          {/* User Profile Skeleton */}
-          <div className="px-4 py-4 border-b border-gray-200">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gray-300"></div>
-              <div className="flex-1 min-w-0 space-y-1">
-                <div className="h-4 bg-gray-300 rounded w-24"></div>
-                <div className="h-3 bg-gray-300 rounded w-20"></div>
-              </div>
-            </div>
-          </div>
-
-          {/* Navigation Skeleton */}
-          <nav className="flex-1 overflow-y-auto px-3 py-4">
-            <div className="space-y-2">
-              {[...Array(6)].map((_, i) => (
-                <div key={i} className="space-y-1">
-                  <div className="h-10 bg-gray-300 rounded-lg w-full"></div>
-                  <div className="ml-4 space-y-1">
-                    {[...Array(2)].map((_, j) => (
-                      <div key={j} className="h-6 bg-gray-300 rounded w-3/4"></div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </nav>
-
-          {/* Footer Skeleton */}
-          <div className="border-t border-gray-200 p-3 space-y-1">
-            <div className="h-10 bg-gray-300 rounded-lg w-full"></div>
-            <div className="h-10 bg-gray-300 rounded-lg w-full"></div>
-          </div>
-        </aside>
-      </div>
+      <aside className="hidden lg:flex bg-white border-r border-gray-200 w-64 flex-col animate-pulse">
+        <div className="p-5 border-b border-gray-100 space-y-2">
+          <div className="h-7 w-36 bg-gray-200 rounded-lg" />
+          <div className="h-3 w-20 bg-gray-200 rounded" />
+        </div>
+        <div className="flex-1 p-3 space-y-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-10 bg-gray-100 rounded-xl" />
+          ))}
+        </div>
+      </aside>
     );
   }
 
   const userRole = user?.role || 'guest';
   const userName = user?.name || 'Guest User';
-  const userEmail = user?.email || 'guest@example.com';
+  const userEmail = user?.email || '';
+  const initials = userName
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
-  const toggleSubmenu = (menuId) => {
-    setOpenMenus(prev => ({
-      ...prev,
-      [menuId]: !prev[menuId]
-    }));
-  };
+  const currentNavItems = NAVIGATION_ITEMS[userRole] || [];
 
-  const navigationItems = {
-    admin: [
-      {
-        id: 'dashboard',
-        label: 'Dashboard',
-        icon: LayoutDashboard,
-        path: '/admin/dashboard'
-      },
-      {
-        id: 'revenue-dashboard',
-        label: 'Revenue Dashboard',
-        icon: AreaChart,
-        path: '/admin/revenue-dashboard'
-      },
-      {
-        id: 'expenses',
-        label: 'Expense Management',
-        icon: IndianRupee,
-        path: '/admin/expenses'
-      },
-      {
-        id: 'menu',
-        label: 'Menu Management',
-        icon: UtensilsCrossed,
-        path: '/admin/menu'
-      },
-      {
-        id: 'orders',
-        label: 'Orders',
-        icon: ShoppingBag,
-        path: '/admin/orders'
-      },
-      {
-        id: 'tables',
-        label: 'Dine-in',
-        icon: Grid3X3,
-        path: '/admin/tables'
-      },
-      {
-        id: 'table-dashboard',
-        label: 'Table Management',
-        icon: Table2,
-        path: '/admin/table-dashboard'
-      },
-      {
-        id: 'users',
-        label: 'User Management',
-        icon: Users,
-        path: '/admin/users'
-      },
-      // {
-      //   id: 'branches',
-      //   label: 'Branch Management',
-      //   icon: Building2,
-      //   path: '/admin/branches'
-      // },
-    ],
-    waiter: [
-      {
-        id: 'dashboard',
-        label: 'Dashboard',
-        icon: LayoutDashboard,
-        path: '/waiter/dashboard'
-      },
-      {
-        id: 'tables',
-        label: 'Dine-in',
-        icon: Table2,
-        path: '/waiter/tables'
-      },
-      {
-        id: 'my-orders',
-        label: 'My Orders',
-        icon: ClipboardList,
-        path: '/waiter/orders'
-      }
-    ],
-    manager: [
-      {
-        id: 'dashboard',
-        label: 'Dashboard',
-        icon: LayoutDashboard,
-        path: '/manager/dashboard'
-      },
-      {
-        id: 'expenses',
-        label: 'Expense Management',
-        icon: IndianRupee,
-        path: '/manager/expenses'
-      },
-      {
-        id: 'menu',
-        label: 'Menu Management',
-        icon: UtensilsCrossed,
-        path: '/manager/menu'
-      },
-      {
-        id: 'orders',
-        label: 'Orders',
-        icon: ShoppingBag,
-        path: '/manager/orders'
-      },
-      {
-        id: 'tables',
-        label: 'Dine-in',
-        icon: Grid3X3,
-        path: '/manager/tables'
-      },
-      {
-        id: 'table-dashboard',
-        label: 'Table Management',
-        icon: Table2,
-        path: '/manager/table-dashboard'
-      },
-    ],
-    cashier: [
-      {
-        id: 'dashboard',
-        label: 'Dashboard',
-        icon: LayoutDashboard,
-        path: '/cashier/dashboard'
-      },
-      {
-        id: 'parcel',
-        label: 'Create Parcel',
-        icon: Utensils,
-        path: '/cashier/parcel-billing'
-      },
-      {
-        id: 'pending-bills',
-        label: 'Pending Bills',
-        icon: CreditCard,
-        path: '/cashier/pending-bills'
-      },
-    ],
-    kitchen: [
-      {
-        id: 'dashboard',
-        label: 'Kitchen Dashboard',
-        icon: ChefHat,
-        path: '/kitchen/dashboard'
-      }
-    ],
-    chef: [
-      {
-        id: 'dashboard',
-        label: 'Kitchen Dashboard',
-        icon: ChefHat,
-        path: '/kitchen/dashboard'
-      }
-    ]
-  };
-
-  const currentNavItems = navigationItems[userRole] || [];
-
-  const NavItem = ({ item, level = 0 }) => {
-    const hasSubmenu = item.submenu && item.submenu.length > 0;
-    const isOpen = openMenus[item.id];
-    const isActive = location.pathname === item.path;
-
-    const handleItemClick = (e) => {
-      if (hasSubmenu) {
-        e.preventDefault(); // Prevent navigating when just toggling submenu
-        toggleSubmenu(item.id);
-      }
-    };
-
-    return (
-      <div className="mb-1">
-        <Link
-          to={item.path}
-          onClick={handleItemClick}
-          className={`
-            w-full flex items-center justify-between px-4 py-3 rounded-lg
-            transition-all duration-200 group cursor-pointer
-            ${isActive
-              ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/30'
-              : 'text-gray-700 hover:bg-orange-50 hover:text-orange-600'
-            }
-            ${level > 0 ? 'pl-12' : ''}
-          `}
-        >
-          <div className="flex items-center gap-3">
-            <item.icon
-              size={20}
-              className={`${isActive ? 'text-white' : 'text-gray-500 group-hover:text-orange-600'}`}
-            />
-            {!isCollapsed && (
-              <span className="font-medium">{item.label}</span>
-            )}
-          </div>
-
-          {!isCollapsed && hasSubmenu && (
-            <div className="transition-transform duration-200">
-              {isOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+  const renderSidebarContent = (compact) => (
+    <div className="flex h-full flex-col bg-white">
+      {/* Brand header */}
+      <div className={`flex items-center border-b border-gray-100 ${compact ? 'justify-center px-3 py-5' : 'justify-between gap-2 px-4 py-4'}`}>
+        {!compact && (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-500 text-white shadow-xs">
+              <ChefHat size={20} />
             </div>
-          )}
-        </Link>
-
-        {hasSubmenu && isOpen && !isCollapsed && (
-          <div className="mt-1 ml-4 space-y-1">
-            {item.submenu.map((subItem) => (
-              <Link
-                key={subItem.id}
-                to={subItem.path}
-                className={`
-                  w-full flex items-center gap-3 px-4 py-2 rounded-lg
-                  transition-all duration-200 text-sm
-                  ${location.pathname === subItem.path
-                    ? 'bg-orange-100 text-orange-600 font-medium'
-                    : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
-                  }
-                `}
-              >
-                <div className="w-2 h-2 rounded-full bg-current opacity-40" />
-                {subItem.label}
-              </Link>
-            ))}
+            <div className="min-w-0">
+              <div className="text-base font-bold tracking-tight text-gray-900 leading-tight whitespace-nowrap">
+                <span className="text-orange-500">Restro</span>Manager
+              </div>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    socketConnected ? 'bg-green-500' : 'bg-gray-300 animate-pulse'
+                  }`}
+                  title={socketConnected ? 'Real-time updates connected' : 'Connecting to real-time updates'}
+                />
+                <span className="text-[11px] font-medium text-gray-500">
+                  {socketConnected ? 'Live sync' : 'Connecting…'}
+                </span>
+              </div>
+            </div>
           </div>
         )}
-      </div>
-    );
-  };
 
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          className="hidden lg:inline-flex p-2 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition cursor-pointer"
+          title={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {compact ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          className="lg:hidden p-2 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition cursor-pointer"
+          aria-label="Close navigation menu"
+        >
+          <X size={20} />
+        </button>
+      </div>
+
+      {/* User card */}
+      {!compact ? (
+        <div className="px-4 py-3.5 border-b border-gray-100">
+          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-gray-50 border border-gray-100">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-orange-500 flex items-center justify-center text-white font-bold text-sm">
+              {initials}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-gray-900 truncate">{userName}</p>
+              <p className="text-xs text-gray-500 truncate">{userEmail}</p>
+              <span className="inline-block mt-1 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-orange-50 text-orange-700 border border-orange-200">
+                {userRole}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-center py-3 border-b border-gray-100">
+          <div
+            title={`${userName} (${userRole})`}
+            className="w-10 h-10 rounded-xl bg-orange-500 flex items-center justify-center text-white font-bold text-sm"
+          >
+            {initials}
+          </div>
+        </div>
+      )}
+
+      {/* Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Primary navigation">
+        {currentNavItems.map((item) => {
+          const isActive =
+            location.pathname === item.path ||
+            (item.path !== '/admin/orders' &&
+              item.path !== '/waiter/orders' &&
+              location.pathname.startsWith(`${item.path}/`));
+          const Icon = item.icon;
+
+          return (
+            <Link
+              key={item.id}
+              to={item.path}
+              onClick={onCloseMobile}
+              title={compact ? item.label : undefined}
+              className={`group flex items-center rounded-xl transition-colors duration-150 ${
+                compact ? 'justify-center p-3' : 'gap-3 px-3.5 py-2.5'
+              } ${
+                isActive
+                  ? 'bg-orange-500 text-white shadow-xs font-semibold'
+                  : 'text-gray-700 hover:bg-orange-50 hover:text-orange-600 font-medium'
+              }`}
+            >
+              <Icon
+                size={20}
+                className={`shrink-0 transition-colors ${
+                  isActive ? 'text-white' : 'text-gray-400 group-hover:text-orange-600'
+                }`}
+              />
+              {!compact && <span className="text-sm truncate">{item.label}</span>}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* Footer actions */}
+      <div className="border-t border-gray-100 p-3 space-y-1">
+        <button
+          type="button"
+          onClick={() => {
+            onCloseMobile();
+            setShowSettings(true);
+          }}
+          title={compact ? 'Account Settings' : undefined}
+          className={`w-full flex items-center rounded-xl text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition cursor-pointer ${
+            compact ? 'justify-center p-3' : 'gap-3 px-3.5 py-2.5'
+          }`}
+        >
+          <Settings size={20} className="shrink-0 text-gray-400" />
+          {!compact && <span className="text-sm font-medium">Settings</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={logout}
+          title={compact ? 'Logout' : undefined}
+          className={`w-full flex items-center rounded-xl text-red-600 hover:bg-red-50 transition cursor-pointer ${
+            compact ? 'justify-center p-3' : 'gap-3 px-3.5 py-2.5'
+          }`}
+        >
+          <LogOut size={20} className="shrink-0" />
+          {!compact && <span className="text-sm font-medium">Logout</span>}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="flex h-screen bg-gray-50">
+    <>
       <aside
-        className={`bg-white border-r border-gray-200 transition-all duration-300 ease-in-out
-          ${isCollapsed ? 'w-20' : 'w-72'} flex flex-col`}
+        className={`no-print hidden lg:flex shrink-0 border-r border-gray-200 transition-all duration-200 ease-out ${
+          isCollapsed ? 'w-20' : 'w-64'
+        }`}
       >
-        <div className="p-6 border-b border-gray-200">
-          <div className="flex items-center justify-between">
-            {!isCollapsed && (
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900">
-                  <span className="text-orange-500">Restro</span>Manager
-                </h1>
-                <p className="text-xs text-gray-500 mt-1 capitalize">{userRole} Panel</p>
-              </div>
-            )}
-            <button
-              onClick={() => setIsCollapsed(!isCollapsed)}
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              {isCollapsed ? <AlignLeft size={20} className="text-gray-600" /> : <X size={20} className="text-gray-600" />}
-            </button>
-          </div>
-        </div>
-
-        {!isCollapsed && (
-          <div className="px-4 py-4 border-b border-gray-200">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center text-white font-bold">
-                {userName.split(' ').map(n => n[0]).join('').toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-gray-900 truncate">{userName}</p>
-                <p className="text-xs text-gray-500 truncate">{userEmail}</p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
-          <div className="space-y-1">
-            {currentNavItems.map((item) => (
-              <NavItem key={item.id} item={item} />
-            ))}
-          </div>
-        </nav>
-
-        <div className="border-t border-gray-200 p-3 space-y-1">
-          <button
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors ${activeItem === 'settings' ? 'bg-gray-100' : ''}`}
-            onClick={() => setActiveItem('settings')}
-          >
-            <Settings size={20} className="text-gray-500" />
-            {!isCollapsed && <span className="font-medium">Settings</span>}
-          </button>
-
-          <button
-            onClick={logout}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-red-600 hover:bg-red-50 transition-colors"
-          >
-            <LogOut size={20} />
-            {!isCollapsed && <span className="font-medium">Logout</span>}
-          </button>
-        </div>
+        <div className="w-full">{renderSidebarContent(isCollapsed)}</div>
       </aside>
-    </div>
+
+      {mobileOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 flex lg:hidden animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
+          <div
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside
+            ref={mobileDrawerRef}
+            tabIndex={-1}
+            className="relative z-10 flex w-72 max-w-[85vw] flex-col shadow-xl outline-none"
+          >
+            {renderSidebarContent(false)}
+          </aside>
+        </div>
+      )}
+
+      {showSettings && <ProfileSettingsModal onClose={() => setShowSettings(false)} />}
+    </>
   );
 };
 

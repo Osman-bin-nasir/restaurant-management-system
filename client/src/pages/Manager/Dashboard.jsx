@@ -1,17 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   TrendingUp,
   ShoppingBag,
-  Users,
   Table2,
-  ChefHat,
   AlertCircle,
-  Clock,
-  RefreshCw
+  RefreshCw,
+  UtensilsCrossed,
+  IndianRupee,
+  Grid3X3,
+  ArrowUpRight,
 } from 'lucide-react';
 import axios from '../../api/axios';
+import { useAuth } from '../../contexts/AuthContext';
 
-const Dashboard = () => {
+const ManagerDashboard = () => {
+  const { user } = useAuth();
   const [stats, setStats] = useState({
     totalOrders: 0,
     paidOrdersCount: 0,
@@ -20,12 +24,12 @@ const Dashboard = () => {
     occupiedTables: 0,
     reservedTables: 0,
     totalTables: 0,
-    occupancyRate: 0
+    occupancyRate: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchDashboardStats = async () => {
+  const fetchDashboardStats = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -35,68 +39,91 @@ const Dashboard = () => {
         throw new Error('Dashboard summary response was invalid');
       }
       setStats(response.data.stats);
-    } catch (error) {
-      console.error('Failed to fetch stats:', error);
+    } catch (err) {
+      console.error('Failed to fetch stats:', err);
       setError('Failed to load dashboard data');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
       fetchDashboardStats();
     });
     return () => cancelAnimationFrame(id);
-  }, []);
+  }, [fetchDashboardStats]);
 
   const statCards = [
     {
-      title: 'Today Orders',
+      title: "Today's Orders",
       value: stats.todayOrders,
       icon: ShoppingBag,
-      color: 'bg-blue-500',
-      change: `${stats.totalOrders} all time`,
-      changeColor: 'text-blue-600'
+      badge: `${stats.totalOrders} total`,
     },
     {
       title: 'Active Tables',
-      value: `${stats.occupiedTables || 0}/${stats.totalTables || 0}`,
+      value: `${stats.occupiedTables || 0} / ${stats.totalTables || 0}`,
       icon: Table2,
-      color: 'bg-orange-500',
-      change: `${stats.availableTables} available`,
-      changeColor: 'text-orange-600'
+      badge: `${stats.availableTables || 0} free`,
     },
     {
-      title: 'Table Occupancy',
+      title: 'Occupancy Rate',
       value: `${stats.occupancyRate || 0}%`,
       icon: TrendingUp,
-      color: 'bg-purple-500',
-      change: `${stats.reservedTables || 0} reserved`,
-      changeColor: 'text-purple-600'
-    }
+      badge: `${stats.reservedTables || 0} reserved`,
+    },
   ];
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="flex flex-col items-center space-y-4">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-orange-500"></div>
-          <p className="text-gray-600">Loading dashboard...</p>
-        </div>
-      </div>
-    );
-  }
+  const quickActions = [
+    {
+      title: 'Orders Console',
+      description: 'Monitor dine-in and parcel orders across all stations',
+      to: '/manager/orders',
+      icon: ShoppingBag,
+    },
+    {
+      title: 'Dine-in Floor',
+      description: 'Inspect table occupancy, active orders, and seating',
+      to: '/manager/tables',
+      icon: Grid3X3,
+    },
+    {
+      title: 'Menu Catalog',
+      description: 'Manage dishes, prices, and real-time availability',
+      to: '/manager/menu',
+      icon: UtensilsCrossed,
+    },
+    {
+      title: 'Expense Ledger',
+      description: 'Track branch expenses and daily operational costs',
+      to: '/manager/expenses',
+      icon: IndianRupee,
+    },
+  ];
+
+  const totalTables = Math.max(stats.totalTables || 0, 1);
+  const occupiedPct = Math.min(100, Math.round(((stats.occupiedTables || 0) / totalTables) * 100));
+  const reservedPct = Math.min(100 - occupiedPct, Math.round(((stats.reservedTables || 0) / totalTables) * 100));
+  const availablePct = Math.max(0, 100 - occupiedPct - reservedPct);
+
+  const todayLabel = new Date().toLocaleDateString('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gray-50 p-8">
-        <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
-          <AlertCircle size={48} className="text-red-500 mx-auto mb-4" />
-          <p className="text-red-700 text-lg font-semibold mb-2">{error}</p>
+      <div className="min-h-full bg-gray-50 p-6 sm:p-8">
+        <div className="max-w-lg mx-auto mt-12 bg-white border border-red-200 rounded-2xl p-8 text-center shadow-xs">
+          <AlertCircle size={44} className="text-red-500 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-gray-900">{error}</h2>
+          <p className="text-sm text-gray-500 mt-1">Check your connection and retry loading live stats.</p>
           <button
+            type="button"
             onClick={fetchDashboardStats}
-            className="mt-4 px-6 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition"
+            className="mt-5 px-5 py-2.5 bg-orange-500 text-white rounded-xl font-semibold hover:bg-orange-600 transition cursor-pointer"
           >
             Try Again
           </button>
@@ -106,41 +133,136 @@ const Dashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-8">
-      {/* Header */}
-      <div className="mb-8 flex items-center justify-between">
+    <div className="min-h-full bg-gray-50 p-5 sm:p-8 max-w-7xl mx-auto space-y-8 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Welcome back</h1>
-          <p className="text-gray-600 mt-2">Here's what's happening with your restaurant today.</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">{todayLabel}</p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900 mt-1">
+            Welcome back{user?.name ? `, ${user.name.split(' ')[0]}` : ''}
+          </h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Shift overview for floor service, menu operations, and expenses.
+          </p>
         </div>
+
         <button
+          type="button"
           onClick={fetchDashboardStats}
-          className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition"
+          disabled={loading}
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 hover:border-gray-300 shadow-xs transition cursor-pointer disabled:opacity-60"
         >
-          <RefreshCw size={16} />
-          Refresh
+          <RefreshCw size={16} className={loading ? 'animate-spin text-orange-500' : 'text-gray-500'} />
+          {loading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-        {statCards.map((stat, index) => (
-          <div key={index} className="bg-white rounded-2xl shadow-md p-6 hover:shadow-xl transition-shadow">
-            <div className="flex items-center justify-between mb-4">
-              <div className={`${stat.color} p-3 rounded-xl`}>
-                <stat.icon className="text-white" size={24} />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {loading && stats.totalOrders === 0 && stats.totalTables === 0
+          ? Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="bg-white rounded-2xl border border-gray-200 p-6 animate-pulse space-y-4">
+                <div className="flex justify-between">
+                  <div className="h-11 w-11 rounded-xl bg-gray-200" />
+                  <div className="h-6 w-20 rounded-full bg-gray-100" />
+                </div>
+                <div className="space-y-2">
+                  <div className="h-3.5 w-24 rounded bg-gray-100" />
+                  <div className="h-8 w-32 rounded bg-gray-200" />
+                </div>
               </div>
-              <span className={`text-sm ${stat.changeColor || 'text-green-600'} font-semibold`}>
-                {stat.change}
-              </span>
-            </div>
-            <h3 className="text-gray-600 text-sm font-medium mb-1">{stat.title}</h3>
-            <p className="text-3xl font-bold text-gray-900">{stat.value}</p>
+            ))
+          : statCards.map((stat) => (
+              <div
+                key={stat.title}
+                className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs hover:shadow-sm hover:border-gray-300 transition-all"
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <div className="p-3 rounded-xl bg-orange-50 text-orange-600">
+                    <stat.icon size={22} />
+                  </div>
+                  <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-gray-100 text-gray-700">
+                    {stat.badge}
+                  </span>
+                </div>
+                <p className="text-sm font-medium text-gray-500">{stat.title}</p>
+                <p className="text-3xl font-bold tracking-tight text-gray-900 mt-1 tabular-nums">
+                  {stat.value}
+                </p>
+              </div>
+            ))}
+      </div>
+
+      <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-base font-bold text-gray-900">Dining Floor Capacity</h2>
+            <p className="text-xs text-gray-500">Live distribution across all {stats.totalTables} tables</p>
           </div>
-        ))}
+          <Link
+            to="/manager/tables"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-orange-600 hover:text-orange-700"
+          >
+            Open floor view <ArrowUpRight size={14} />
+          </Link>
+        </div>
+
+        <div className="h-3 w-full rounded-full bg-gray-100 overflow-hidden flex">
+          {stats.totalTables > 0 ? (
+            <>
+              <div style={{ width: `${occupiedPct}%` }} className="bg-orange-500 transition-all duration-500" />
+              <div style={{ width: `${reservedPct}%` }} className="bg-gray-400 transition-all duration-500" />
+              <div style={{ width: `${availablePct}%` }} className="bg-green-500 transition-all duration-500" />
+            </>
+          ) : (
+            <div className="w-full bg-gray-200" />
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-6 text-xs font-medium text-gray-600">
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-orange-500" />
+            Occupied: <span className="font-bold text-gray-900 tabular-nums">{stats.occupiedTables}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-gray-400" />
+            Reserved: <span className="font-bold text-gray-900 tabular-nums">{stats.reservedTables}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-green-500" />
+            Available: <span className="font-bold text-gray-900 tabular-nums">{stats.availableTables}</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <h2 className="text-base font-bold text-gray-900 mb-4">Quick Navigation</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {quickActions.map((action) => (
+            <Link
+              key={action.to}
+              to={action.to}
+              className="group bg-white rounded-2xl border border-gray-200 p-5 shadow-xs hover:shadow-sm hover:border-orange-300 transition-all flex items-start gap-4"
+            >
+              <div className="p-3 rounded-xl shrink-0 bg-gray-100 text-gray-700 group-hover:bg-orange-50 group-hover:text-orange-600 transition-colors">
+                <action.icon size={20} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-gray-900 group-hover:text-orange-600 transition-colors">
+                    {action.title}
+                  </h3>
+                  <ArrowUpRight
+                    size={16}
+                    className="text-gray-300 group-hover:text-orange-500 transition-colors shrink-0"
+                  />
+                </div>
+                <p className="text-xs text-gray-500 mt-1 leading-relaxed">{action.description}</p>
+              </div>
+            </Link>
+          ))}
+        </div>
       </div>
     </div>
   );
 };
 
-export default Dashboard;
+export default ManagerDashboard;

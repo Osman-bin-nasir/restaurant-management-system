@@ -10,7 +10,6 @@ import {
   CreditCard,
   Receipt,
   Printer,
-  ChevronDown,
   Package,
   User,
   ShoppingBag,
@@ -448,26 +447,31 @@ const ParcelBilling = () => {
               </div>
             </div>
 
-            <div className="border-t pt-3 mb-3">
-              <label className="block text-sm font-semibold text-gray-700 mb-2">
+            <div className="border-t border-slate-100 pt-3 mb-3">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
                 Payment Method
               </label>
-              <div className="relative">
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full px-4 py-2 text-sm border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 appearance-none bg-white font-semibold"
-                >
-                  {PAYMENT_METHODS.map((method) => (
-                    <option key={method.id} value={method.id}>
-                      {method.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-                  size={18}
-                />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {PAYMENT_METHODS.map((method) => {
+                  const Icon = method.icon;
+                  const selected = paymentMethod === method.id;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(method.id)}
+                      aria-pressed={selected}
+                      className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                        selected
+                          ? 'border-orange-500 bg-orange-50 text-orange-700 shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon size={16} />
+                      <span>{method.name}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

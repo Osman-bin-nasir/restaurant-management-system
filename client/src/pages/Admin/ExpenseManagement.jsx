@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../api/axios';
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 
 const formatLocalDate = (date) => {
   const local = new Date(date).toLocaleString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -128,6 +129,8 @@ const ExpenseManagement = () => {
   const [hasMore, setHasMore] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchExpenses = useCallback(async (currentPage) => {
     if (currentPage === 1) setLoading(true);
@@ -193,16 +196,25 @@ const ExpenseManagement = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this expense?')) return;
+  const handleDelete = (id) => {
+    if (deleting) return;
+    setPendingDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDeleteId) return;
     try {
-      await api.delete(`/expenses/${id}`);
+      setDeleting(true);
+      await api.delete(`/expenses/${pendingDeleteId}`);
       toast.success('Expense deleted successfully!');
+      setPendingDeleteId(null);
       setPage(1);
       fetchExpenses(1);
     } catch (error) {
       toast.error('Failed to delete expense.');
       console.error(error);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -306,6 +318,18 @@ const ExpenseManagement = () => {
           expense={selectedExpense}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteId)}
+        title="Delete Expense"
+        message="Are you sure you want to delete this expense entry? This action cannot be undone."
+        confirmLabel="Delete Expense"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => {
+          if (!deleting) setPendingDeleteId(null);
+        }}
+      />
     </div>
   );
 };

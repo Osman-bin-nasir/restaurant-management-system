@@ -440,25 +440,27 @@ const CreateOrder = () => {
         </div>
       </div>
 
-      {/* Right Side - Cart (Fixed Height and Scrollable Items Only) */}
-      <div className="w-96 h-screen bg-white border-l border-gray-200 flex flex-col">
+      {/* Right Side - Responsive Order Cart */}
+      <div className="w-full lg:w-96 lg:h-screen bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0">
         {/* Cart Header */}
-        <div className="bg-gradient-to-r from-orange-500 to-orange-600 text-white p-6 flex-shrink-0">
+        <div className="bg-gradient-to-r from-orange-500 to-orange-600 text-white p-5 flex-shrink-0">
           <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <div className="bg-white text-orange-500 bg-opacity-20 p-2 rounded-lg">
-                <ShoppingCart size={24} />
+            <div className="flex items-center gap-3">
+              <div className="bg-white/20 text-white p-2 rounded-xl backdrop-blur-xs">
+                <ShoppingCart size={22} />
               </div>
               <div>
-                <h2 className="text-xl font-bold">Order Cart</h2>
-                <p className="text-sm opacity-90">{getTotalItems()} items</p>
+                <h2 className="text-lg font-bold leading-tight">Order Cart</h2>
+                <p className="text-xs text-orange-100">{getTotalItems()} items</p>
               </div>
             </div>
             {cart.length > 0 && (
               <button
+                type="button"
                 onClick={clearCart}
-                className="bg-white text-orange-500 bg-opacity-20 hover:bg-opacity-30 p-2 rounded-lg transition"
+                className="bg-white/20 text-white hover:bg-white/30 p-2 rounded-xl transition cursor-pointer"
                 title="Clear cart"
+                aria-label="Clear cart"
               >
                 <Trash2 size={18} />
               </button>
@@ -466,29 +468,33 @@ const CreateOrder = () => {
           </div>
 
           {/* Order Type Selection */}
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
+              type="button"
               onClick={() => {
                 setOrderType('dine-in');
                 setSelectedTable(null);
               }}
-              className={`flex-1 py-2 px-3 rounded-lg font-semibold transition flex items-center justify-center gap-2 text-sm ${orderType === 'dine-in'
-                  ? 'bg-white text-orange-600 shadow-lg'
-                  : 'bg-white bg-opacity-20 text-gray-500 hover:bg-opacity-30'
-                }`}
+              className={`py-2 px-3 rounded-xl font-semibold transition flex items-center justify-center gap-2 text-sm cursor-pointer ${
+                orderType === 'dine-in'
+                  ? 'bg-white text-orange-600 shadow-md'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
             >
               <Table2 size={16} />
               Dine-in
             </button>
             <button
+              type="button"
               onClick={() => {
                 setOrderType('parcel');
                 setSelectedTable(null);
               }}
-              className={`flex-1 py-2 px-3 rounded-lg font-semibold transition flex items-center justify-center gap-2 text-sm ${orderType === 'parcel'
-                  ? 'bg-white text-orange-600 shadow-lg'
-                  : 'bg-white bg-opacity-20 text-gray-500 hover:bg-opacity-30'
-                }`}
+              className={`py-2 px-3 rounded-xl font-semibold transition flex items-center justify-center gap-2 text-sm cursor-pointer ${
+                orderType === 'parcel'
+                  ? 'bg-white text-orange-600 shadow-md'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
             >
               <Package size={16} />
               Parcel

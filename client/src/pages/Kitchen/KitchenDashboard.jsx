@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Clock, ChefHat, CheckCircle, AlertCircle, Flame } from 'lucide-react';
+import { Clock, ChefHat, CheckCircle, AlertCircle, Flame, RefreshCw, Package, Utensils } from 'lucide-react';
 import axios from '../../api/axios.js';
 import toast from 'react-hot-toast';
 import { useSocket } from '../../contexts/SocketContext.jsx';
@@ -13,7 +13,7 @@ const groupByOrder = (items = []) => {
         orderNumber: item.orderNumber,
         tableNumber: item.tableNumber,
         orderType: item.orderType,
-        waitTime: item.waitTime,
+        waitTime: item.waitTime ?? 0,
         items: [],
         maxPriority: 0,
         hasAlmostReady: false,
@@ -27,9 +27,16 @@ const groupByOrder = (items = []) => {
   return Object.values(groups);
 };
 
+const getWaitTimeBadgeStyle = (mins = 0) => {
+  if (mins >= 20) return 'bg-red-50 text-red-700 border-red-200';
+  if (mins >= 10) return 'bg-orange-50 text-orange-700 border-orange-200';
+  return 'bg-gray-100 text-gray-700 border-gray-200';
+};
+
 const KitchenDashboard = () => {
   const [queue, setQueue] = useState({ newItems: [], inProgress: [], almostReady: [] });
   const [stats, setStats] = useState({ newItems: 0, inProgress: 0, almostReady: 0, total: 0 });
+  const [orderTypeFilter, setOrderTypeFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const socket = useSocket();
 
@@ -100,7 +107,11 @@ const KitchenDashboard = () => {
     };
   }, [socket, fetchQueue]);
 
-  const groupedNewItems = useMemo(() => groupByOrder(queue.newItems), [queue.newItems]);
+  const groupedNewItems = useMemo(() => {
+    const groups = groupByOrder(queue.newItems);
+    if (orderTypeFilter === 'all') return groups;
+    return groups.filter((g) => g.orderType === orderTypeFilter);
+  }, [queue.newItems, orderTypeFilter]);
 
   // Combine inProgress and almostReady so cooking items never disappear from the kitchen board
   const groupedInProgressItems = useMemo(() => {
@@ -108,11 +119,19 @@ const KitchenDashboard = () => {
       ...(queue.almostReady || []).map((item) => ({ ...item, isAlmostReady: true })),
       ...(queue.inProgress || []).map((item) => ({ ...item, isAlmostReady: false })),
     ];
-    return groupByOrder(combined);
-  }, [queue.inProgress, queue.almostReady]);
+    const groups = groupByOrder(combined);
+    if (orderTypeFilter === 'all') return groups;
+    return groups.filter((g) => g.orderType === orderTypeFilter);
+  }, [queue.inProgress, queue.almostReady, orderTypeFilter]);
 
   const newOrderCount = groupedNewItems.length;
   const inProgressOrderCount = groupedInProgressItems.length;
+  const activeDishCount = useMemo(() => {
+    if (orderTypeFilter === 'all') return stats.total;
+    const countItems = (groups) =>
+      groups.reduce((sum, group) => sum + group.items.length, 0);
+    return countItems(groupedNewItems) + countItems(groupedInProgressItems);
+  }, [orderTypeFilter, stats.total, groupedNewItems, groupedInProgressItems]);
 
   const startAllCooking = async (order) => {
     const orderId = order.orderId;
@@ -161,7 +180,7 @@ const KitchenDashboard = () => {
     if (orderType === 'dine-in') {
       return `Table ${tableNumber || ''}`;
     }
-    return 'Takeaway';
+    return 'Takeaway / Parcel';
   };
 
   const renderItemsList = (items) => {
@@ -176,13 +195,21 @@ const KitchenDashboard = () => {
     }, {});
 
     return (
-      <ul className="list-disc list-inside space-y-1 text-lg text-gray-700 mb-4 ml-2">
+      <ul className="space-y-2 mb-4">
         {Object.values(grouped).map(({ name, totalQty, notes }) => (
-          <li key={name} className="text-gray-900">
-            {name} {totalQty > 1 && `×${totalQty}`}
+          <li
+            key={name}
+            className="flex flex-col rounded-xl bg-gray-50 px-3 py-2 border border-gray-100"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-gray-900 text-sm sm:text-base">{name}</span>
+              <span className="inline-flex items-center justify-center min-w-7 px-2 py-0.5 rounded-lg bg-gray-900 text-white text-xs font-bold tabular-nums">
+                ×{totalQty}
+              </span>
+            </div>
             {notes.size > 0 && (
-              <span className="block text-sm text-gray-600 mt-1">
-                Notes: {Array.from(notes).join('; ')}
+              <span className="mt-1.5 inline-block rounded-lg bg-orange-50 border border-orange-200 px-2 py-1 text-xs font-medium text-orange-800">
+                Note: {Array.from(notes).join('; ')}
               </span>
             )}
           </li>
@@ -194,47 +221,62 @@ const KitchenDashboard = () => {
   const renderOrderCard = (order, section) => {
     const locationLabel = getLocationLabel(order.orderType, order.tableNumber);
     const isNew = section === 'newItems';
-    const cardBg = isNew
-      ? 'bg-orange-100 border-orange-200'
-      : order.hasAlmostReady
-        ? 'bg-amber-50 border-amber-400'
-        : 'bg-green-500/10 border-green-300';
+    const isParcel = order.orderType === 'parcel';
+    const topStripe = isNew ? 'bg-orange-500' : 'bg-green-600';
+    const waitBadge = getWaitTimeBadgeStyle(order.waitTime);
 
     return (
       <div
         key={order.orderId}
-        className={`rounded-xl border-2 ${cardBg} p-4 shadow-md w-full min-h-72 flex flex-col`}
+        className="rounded-2xl bg-white border border-gray-200 shadow-xs hover:shadow-sm transition-all overflow-hidden flex flex-col min-h-72"
       >
-        <div className="flex flex-col mb-3">
-          <div className="flex items-start justify-between gap-2 mb-1">
-            <h3 className="font-bold text-xl text-gray-900">{locationLabel}</h3>
-            {!isNew && order.hasAlmostReady && (
-              <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-500 text-white">
-                Almost Ready
-              </span>
-            )}
+        <div className={`h-1.5 w-full ${topStripe}`} />
+
+        <div className="p-4 flex flex-col flex-1">
+          <div className="flex items-start justify-between gap-2 mb-3">
+            <div className="min-w-0">
+              <h3 className="font-bold text-base sm:text-lg text-gray-900 leading-tight truncate">
+                {locationLabel}
+              </h3>
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span className="text-xs font-mono font-semibold text-gray-500 whitespace-nowrap">
+                  #{order.orderNumber}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-gray-100 text-gray-700 whitespace-nowrap">
+                  {isParcel ? <Package size={11} /> : <Utensils size={11} />}
+                  {isParcel ? 'Parcel' : 'Dine-in'}
+                </span>
+                {!isNew && order.hasAlmostReady && (
+                  <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-orange-100 text-orange-800 whitespace-nowrap">
+                    Almost Ready
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border tabular-nums shrink-0 whitespace-nowrap ${waitBadge}`}
+            >
+              <Clock size={12} />
+              {order.waitTime ?? 0}m
+            </span>
           </div>
-          <div className="text-sm font-mono text-gray-700">#{order.orderNumber}</div>
-        </div>
 
-        {renderItemsList(order.items)}
+          {renderItemsList(order.items)}
 
-        <div className="flex items-center gap-1 text-sm text-gray-600 mb-4">
-          <Clock size={14} />
-          {order.waitTime ?? 0} mins ago
-        </div>
-
-        <div className="mt-auto">
-          <button
-            onClick={() => (isNew ? startAllCooking(order) : markAllReady(order))}
-            className={`w-full py-3 rounded-lg font-semibold text-white shadow-md transition cursor-pointer ${
-              isNew
-                ? 'bg-orange-500 hover:bg-orange-600'
-                : 'bg-green-600 hover:bg-green-700'
-            }`}
-          >
-            {isNew ? 'Start Preparing' : 'Mark Ready'}
-          </button>
+          <div className="mt-auto pt-2">
+            <button
+              type="button"
+              onClick={() => (isNew ? startAllCooking(order) : markAllReady(order))}
+              className={`w-full py-3 rounded-xl font-semibold text-sm text-white shadow-xs transition cursor-pointer ${
+                isNew
+                  ? 'bg-orange-500 hover:bg-orange-600'
+                  : 'bg-green-600 hover:bg-green-700'
+              }`}
+            >
+              {isNew ? 'Start Preparing' : 'Mark Ready'}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -242,112 +284,142 @@ const KitchenDashboard = () => {
 
   if (loading && queue.newItems.length === 0 && queue.inProgress.length === 0 && queue.almostReady.length === 0) {
     return (
-      <div className="flex items-center justify-center h-screen bg-gradient-to-br from-orange-50 to-red-50">
-        <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-orange-500"></div>
+      <div className="flex items-center justify-center min-h-full bg-gray-50 p-10">
+        <div className="flex flex-col items-center gap-3">
+          <div className="animate-spin rounded-full h-12 w-12 border-4 border-orange-200 border-t-orange-500" />
+          <p className="text-sm font-medium text-gray-500">Loading kitchen tickets…</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-orange-50 to-red-50 p-6">
-      <div className="mb-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-4">
-            <div className="bg-gradient-to-br from-orange-500 to-red-500 p-4 rounded-2xl shadow-xl">
-              <ChefHat size={40} className="text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-1">Kitchen Dashboard</h1>
-              <p className="text-gray-600 text-base sm:text-lg">Manage orders in real-time</p>
-            </div>
+    <div className="min-h-full bg-gray-50 p-5 sm:p-8 max-w-7xl mx-auto space-y-6 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="bg-orange-500 p-3 rounded-2xl shadow-xs">
+            <ChefHat size={28} className="text-white" />
+          </div>
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
+              Kitchen Display
+            </h1>
+            <p className="text-sm text-gray-500">Real-time order tickets &amp; prep queue</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex rounded-xl bg-white border border-gray-200 p-1 shadow-xs">
+            {[
+              { id: 'all', label: 'All Orders' },
+              { id: 'dine-in', label: 'Dine-in' },
+              { id: 'parcel', label: 'Parcel' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={orderTypeFilter === tab.id}
+                onClick={() => setOrderTypeFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  orderTypeFilter === tab.id
+                    ? 'bg-orange-500 text-white'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <button
+            type="button"
             onClick={() => fetchQueue()}
-            className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-xl hover:from-orange-600 hover:to-orange-700 transition shadow-lg"
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-50 shadow-xs transition cursor-pointer"
           >
-            <Clock size={20} />
+            <RefreshCw size={16} className={loading ? 'animate-spin text-orange-500' : ''} />
             Refresh
           </button>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-blue-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600 mb-1">New Orders</p>
-                <p className="text-4xl font-bold text-blue-700">{newOrderCount}</p>
-              </div>
-              <AlertCircle className="text-blue-500" size={40} />
-            </div>
+      {/* Metrics row */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">New Tickets</p>
+            <p className="text-3xl font-bold text-orange-600 mt-1 tabular-nums">{newOrderCount}</p>
           </div>
-
-          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-orange-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600 mb-1">In Progress</p>
-                <p className="text-4xl font-bold text-orange-700">{inProgressOrderCount}</p>
-              </div>
-              <Flame className="text-orange-500" size={40} />
-            </div>
+          <div className="p-3 rounded-xl bg-orange-50 text-orange-600">
+            <AlertCircle size={24} />
           </div>
+        </div>
 
-          <div className="bg-white rounded-xl shadow-md p-6 border-l-4 border-purple-500">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600 mb-1">Total Items</p>
-                <p className="text-4xl font-bold text-purple-700">{stats.total}</p>
-              </div>
-              <ChefHat className="text-purple-500" size={40} />
-            </div>
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Cooking Now</p>
+            <p className="text-3xl font-bold text-green-600 mt-1 tabular-nums">{inProgressOrderCount}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-green-50 text-green-600">
+            <Flame size={24} />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Active Dishes</p>
+            <p className="text-3xl font-bold text-gray-900 mt-1 tabular-nums">{activeDishCount}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-gray-100 text-gray-700">
+            <ChefHat size={24} />
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <div>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="bg-yellow-500 p-3 rounded-lg shadow-md">
-              <AlertCircle size={28} className="text-white" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-gray-900">
-              New Orders ({newOrderCount})
-            </h2>
+      {/* Two-column KDS board */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section>
+          <div className="flex items-center gap-2.5 mb-4">
+            <span className="h-3 w-3 rounded-full bg-orange-500" />
+            <h2 className="text-lg font-bold text-gray-900">New Orders</h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-700 text-xs font-bold tabular-nums">
+              {newOrderCount}
+            </span>
           </div>
 
           {newOrderCount === 0 ? (
-            <div className="bg-white rounded-xl shadow-md p-12 text-center">
-              <CheckCircle size={56} className="text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-500 text-xl font-medium">No new orders</p>
+            <div className="bg-white rounded-2xl border border-dashed border-gray-300 p-12 text-center">
+              <CheckCircle size={44} className="text-green-500 mx-auto mb-3" />
+              <p className="text-gray-700 font-semibold">All caught up</p>
+              <p className="text-xs text-gray-500 mt-1">No pending tickets waiting to start</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {groupedNewItems.map((group) => renderOrderCard(group, 'newItems'))}
             </div>
           )}
-        </div>
+        </section>
 
-        <div>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="bg-blue-500 p-3 rounded-lg shadow-md">
-              <Flame size={28} className="text-white" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-gray-900">
-              In Progress ({inProgressOrderCount})
-            </h2>
+        <section>
+          <div className="flex items-center gap-2.5 mb-4">
+            <span className="h-3 w-3 rounded-full bg-green-600" />
+            <h2 className="text-lg font-bold text-gray-900">In Progress</h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-green-50 text-green-700 text-xs font-bold tabular-nums">
+              {inProgressOrderCount}
+            </span>
           </div>
 
           {inProgressOrderCount === 0 ? (
-            <div className="bg-white rounded-xl shadow-md p-12 text-center">
-              <Clock size={56} className="text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-500 text-xl font-medium">No items cooking</p>
+            <div className="bg-white rounded-2xl border border-dashed border-gray-300 p-12 text-center">
+              <Clock size={44} className="text-gray-300 mx-auto mb-3" />
+              <p className="text-gray-700 font-semibold">Kitchen line clear</p>
+              <p className="text-xs text-gray-500 mt-1">Items you start preparing will appear here</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {groupedInProgressItems.map((group) => renderOrderCard(group, 'inProgress'))}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );
