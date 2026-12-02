@@ -232,21 +232,16 @@ const KitchenDashboard = () => {
 
         <div className="p-4 flex flex-col flex-1">
           <div className="flex items-start justify-between gap-2 mb-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-lg text-slate-900 leading-tight">{locationLabel}</h3>
-                {!isNew && order.hasAlmostReady && (
-                  <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-amber-500 text-white">
-                    Almost Ready
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 mt-1">
-                <span className="text-xs font-mono font-semibold text-slate-500">
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-base sm:text-lg text-slate-900 leading-tight truncate">
+                {locationLabel}
+              </h3>
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span className="text-xs font-mono font-semibold text-slate-500 whitespace-nowrap">
                   #{order.orderNumber}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
                     isParcel
                       ? 'bg-violet-50 text-violet-700'
                       : 'bg-sky-50 text-sky-700'
@@ -255,11 +250,16 @@ const KitchenDashboard = () => {
                   {isParcel ? <Package size={11} /> : <Utensils size={11} />}
                   {isParcel ? 'Parcel' : 'Dine-in'}
                 </span>
+                {!isNew && order.hasAlmostReady && (
+                  <span className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-amber-500 text-white whitespace-nowrap">
+                    Almost Ready
+                  </span>
+                )}
               </div>
             </div>
 
             <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border tabular-nums shrink-0 ${waitBadge}`}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border tabular-nums shrink-0 whitespace-nowrap ${waitBadge}`}
             >
               <Clock size={12} />
               {order.waitTime ?? 0}m

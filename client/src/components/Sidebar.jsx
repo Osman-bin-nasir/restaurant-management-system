@@ -144,14 +144,14 @@ const Sidebar = ({ mobileOpen = false, onCloseMobile = () => {} }) => {
   const renderSidebarContent = (compact) => (
     <div className="flex h-full flex-col bg-white">
       {/* Brand header */}
-      <div className={`flex items-center border-b border-slate-100 ${compact ? 'justify-center px-3 py-5' : 'justify-between px-5 py-4'}`}>
+      <div className={`flex items-center border-b border-slate-100 ${compact ? 'justify-center px-3 py-5' : 'justify-between gap-2 px-4 py-4'}`}>
         {!compact && (
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-md shadow-orange-500/25">
-              <ChefHat size={22} />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-md shadow-orange-500/25">
+              <ChefHat size={20} />
             </div>
             <div className="min-w-0">
-              <div className="text-lg font-extrabold tracking-tight text-slate-900 leading-tight truncate">
+              <div className="text-base font-extrabold tracking-tight text-slate-900 leading-tight whitespace-nowrap">
                 <span className="text-orange-600">Restro</span>Manager
               </div>
               <div className="flex items-center gap-1.5 mt-0.5">
