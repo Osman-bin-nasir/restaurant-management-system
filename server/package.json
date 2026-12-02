@@ -1,41 +1,36 @@
 {
   "name": "restaurant-management-system-backend",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "src/server.js",
   "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
     "server": "nodemon src/server.js",
     "dev": "nodemon src/server.js",
-    "seedMenu": "node src/seed/seedMenu.js",
-    "seedData": "node src/seed/seedData.js",
-    "seedOrders": "node src/seed/seedOrders.js",
-    "seedTablesWithOrders": "node src/seed/seedTablesWithOrders.js",
-    "seedKitchenPermissions": "node src/seed/seedKitchenPermissions.js",
-    "seedTable": "node src/seed/seedTable.js"
+    "seed": "node src/seed/seedAll.js"
   },
   "keywords": [],
   "author": "Osman Bin Nasir, Abdul Razzaq",
   "license": "ISC",
-  "description": "",
+  "description": "Backend API for RestroManager Restaurant Management System",
   "dependencies": {
-    "bcrypt": "^6.0.0",
-    "bcryptjs": "^3.0.2",
-    "cloudinary": "^1.41.3",
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
-    "cors": "^2.8.5",
-    "dotenv": "^17.2.3",
-    "express": "^5.1.0",
-    "express-mongo-sanitize": "^2.2.0",
-    "framer-motion": "^12.23.24",
-    "jsonwebtoken": "^9.0.2",
-    "mongodb": "^6.20.0",
-    "mongoose": "^8.19.1",
-    "multer": "^2.0.2",
-    "multer-storage-cloudinary": "^4.0.0",
-    "nodemailer": "^7.0.9",
-    "socket.io": "^4.8.1"
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.13.1",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.2",
+    "socket.io": "^4.8.4"
   }
 }
