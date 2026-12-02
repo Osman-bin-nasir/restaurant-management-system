@@ -25,7 +25,8 @@ const orderItemSchema = new mongoose.Schema({
   statusHistory: [{
     status: String,
     timestamp: { type: Date, default: Date.now },
-    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    note: String
   }],
   
   // ✨ NEW: Kitchen workflow tracking
@@ -73,6 +74,7 @@ const orderSchema = new mongoose.Schema({
   
   // Payment remains at order level
   payment: {
+    status: { type: String, enum: ['unpaid', 'paid', 'refunded'] },
     method: { type: String, enum: ['cash', 'card', 'upi', 'cheque'] },
     amount: Number,
     originalAmount: Number,
@@ -84,6 +86,11 @@ const orderSchema = new mongoose.Schema({
       reason: String,
       processedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       processedAt: Date
+    },
+    voided: {
+      reason: String,
+      voidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      voidedAt: Date
     }
   },
   

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { CreditCard, DollarSign, Receipt, RefreshCw, Search } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { CreditCard, Receipt, RefreshCw, Search } from 'lucide-react';
 import axios from '../../api/axios';
 import { useNavigate } from 'react-router-dom';
 import { useSocket } from '../../contexts/SocketContext';
@@ -11,21 +11,24 @@ const PendingBills = () => {
   const navigate = useNavigate();
   const socket = useSocket();
 
-  const fetchPendingBills = async () => {
+  const fetchPendingBills = useCallback(async () => {
     try {
       setLoading(true);
-      const { data } = await axios.get('/cashier/pending-bills');
+      const { data } = await axios.get('/cashier/pending-bills', { cacheTtl: 0 });
       setBills(data.bills || []);
     } catch (error) {
       console.error('Failed to fetch pending bills:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchPendingBills();
-  }, []);
+    const id = requestAnimationFrame(() => {
+      fetchPendingBills();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [fetchPendingBills]);
 
   useEffect(() => {
     if (socket) {

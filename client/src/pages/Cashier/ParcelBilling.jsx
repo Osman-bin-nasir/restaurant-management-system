@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from '../../api/axios.js';
 import {
@@ -15,9 +15,27 @@ import {
   User,
   ShoppingBag,
   Trash2,
-  Plus
+  Plus,
 } from 'lucide-react';
-import toast, { Toaster } from 'react-hot-toast';
+import toast from 'react-hot-toast';
+
+const TAX_RATE = 0.05;
+
+const PAYMENT_METHODS = [
+  { id: 'cash', name: 'Cash', icon: Banknote },
+  { id: 'card', name: 'Card', icon: CreditCard },
+  { id: 'upi', name: 'UPI', icon: Smartphone },
+  { id: 'cheque', name: 'Cheque', icon: Receipt },
+];
+
+const PRINT_STYLES = `
+@media print {
+  body * { visibility: hidden; }
+  #printable-bill, #printable-bill * { visibility: visible; }
+  #printable-bill { position: absolute; left: 0; top: 0; width: 100%; }
+  .no-print, .no-print * { display: none !important; }
+}
+`;
 
 const ParcelBilling = () => {
   const navigate = useNavigate();
@@ -34,84 +52,81 @@ const ParcelBilling = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const printedRef = useRef(false);
 
-  const TAX_RATE = 0.05; // 5% tax
-
   useEffect(() => {
+    let active = true;
+    const fetchMenuItems = async () => {
+      try {
+        const { data } = await axios.get('/menu');
+        const items = data.MenuItems || [];
+        if (active) setMenuItems(items.filter((item) => item.availability));
+      } catch (err) {
+        if (active) {
+          toast.error('Failed to fetch menu items');
+          setMenuItems([]);
+        }
+        console.error(err);
+      }
+    };
     fetchMenuItems();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const fetchMenuItems = async () => {
-    try {
-      const { data } = await axios.get('/menu');
-      const items = data.MenuItems;
-      setMenuItems(items.filter(item => item.availability));
-    } catch (err) {
-      toast.error('Failed to fetch menu items');
-      console.error(err);
-      setMenuItems([]);
-    }
-  };
-
   const addItemToOrder = (menuItem) => {
-    const existingIndex = selectedItems.findIndex(
-      item => item.menuItem._id === menuItem._id
-    );
-
-    if (existingIndex !== -1) {
-      const updated = [...selectedItems];
-      updated[existingIndex].quantity += 1;
-      setSelectedItems(updated);
-    } else {
-      setSelectedItems([
-        ...selectedItems,
-        {
-          menuItem: menuItem,
-          quantity: 1,
-          notes: ''
-        }
-      ]);
-    }
+    setSelectedItems((prev) => {
+      const existingIndex = prev.findIndex((item) => item.menuItem._id === menuItem._id);
+      if (existingIndex !== -1) {
+        return prev.map((item, idx) =>
+          idx === existingIndex ? { ...item, quantity: item.quantity + 1 } : item,
+        );
+      }
+      return [...prev, { menuItem, quantity: 1, notes: '' }];
+    });
   };
 
   const updateQuantity = (index, newQuantity) => {
     if (newQuantity < 1) return;
-    const updated = [...selectedItems];
-    updated[index].quantity = newQuantity;
-    setSelectedItems(updated);
-  };
-
-  const updateNotes = (index, notes) => {
-    const updated = [...selectedItems];
-    updated[index].notes = notes;
-    setSelectedItems(updated);
-  };
-
-  const removeItem = (index) => {
-    setSelectedItems(selectedItems.filter((_, i) => i !== index));
-  };
-
-  const calculateSubtotal = () => {
-    return selectedItems.reduce(
-      (sum, item) => sum + item.menuItem.price * item.quantity,
-      0
+    setSelectedItems((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, quantity: newQuantity } : item)),
     );
   };
 
-  const calculateFinalAmount = () => {
-    const subtotal = calculateSubtotal();
-    let discountAmount = 0;
+  const updateNotes = (index, notes) => {
+    setSelectedItems((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, notes } : item)),
+    );
+  };
 
-    if (discountType === 'percentage') {
-      discountAmount = (subtotal * discount) / 100;
-    } else {
-      discountAmount = parseFloat(discount) || 0;
-    }
+  const removeItem = (index) => {
+    setSelectedItems((prev) => prev.filter((_, i) => i !== index));
+  };
 
+  const totals = useMemo(() => {
+    const subtotal = selectedItems.reduce(
+      (sum, item) => sum + item.menuItem.price * item.quantity,
+      0,
+    );
+    const numericDiscount = Number(discount) || 0;
+    const discountAmount =
+      discountType === 'percentage'
+        ? (subtotal * numericDiscount) / 100
+        : numericDiscount;
     const afterDiscount = Math.max(0, subtotal - discountAmount);
     const taxAmount = afterDiscount * TAX_RATE;
     const beforeRoundOff = afterDiscount + taxAmount;
-    return Math.round(beforeRoundOff);
-  };
+    const finalAmount = Math.round(beforeRoundOff);
+    const roundOffAmount = finalAmount - beforeRoundOff;
+
+    return {
+      subtotal,
+      discountAmount,
+      afterDiscount,
+      taxAmount,
+      roundOffAmount,
+      finalAmount,
+    };
+  }, [selectedItems, discount, discountType]);
 
   const handleProcessPayment = async () => {
     if (processing) return;
@@ -136,33 +151,31 @@ const ParcelBilling = () => {
       return;
     }
 
-    const subtotal = calculateSubtotal();
-    if (discountType === 'fixed' && discount > subtotal) {
+    if (discountType === 'fixed' && discount > totals.subtotal) {
       toast.error('Discount cannot exceed total amount');
       return;
     }
 
     setProcessing(true);
     try {
+      // Send raw discount value matching ParcelOrder schema (percentage or fixed)
       const orderData = {
-        items: selectedItems.map(item => ({
+        items: selectedItems.map((item) => ({
           menuItem: item.menuItem._id,
           quantity: item.quantity,
-          notes: item.notes
+          notes: item.notes,
         })),
         customerName: customerName.trim(),
         customerPhone: '',
         paymentMethod,
-        discount: discountType === 'percentage'
-          ? (subtotal * discount) / 100
-          : parseFloat(discount) || 0,
-        discountType
+        discount: Number(discount) || 0,
+        discountType,
       };
 
       const response = await axios.post('/parcel', orderData);
 
       if (response.data.success) {
-        toast.success('Parcel order created and paid successfully!', { duration: 2000 });
+        toast.success('Parcel order created and paid successfully!');
         setCreatedOrder(response.data.order);
         setPaymentSuccess(true);
       }
@@ -174,12 +187,19 @@ const ParcelBilling = () => {
     }
   };
 
-  const printBill = () => {
-    window.print();
+  const resetForNewOrder = () => {
+    printedRef.current = false;
+    setPaymentSuccess(false);
+    setCreatedOrder(null);
+    setSelectedItems([]);
+    setCustomerName('');
+    setDiscount(0);
+    setDiscountType('fixed');
+    setPaymentMethod('cash');
   };
 
-  const goToDashboard = () => {
-    setTimeout(() => navigate('/cashier/parcel-billing'), 1000);
+  const printBill = () => {
+    window.print();
   };
 
   useEffect(() => {
@@ -188,55 +208,21 @@ const ParcelBilling = () => {
       const timer = setTimeout(printBill, 600);
       return () => clearTimeout(timer);
     }
+    return undefined;
   }, [paymentSuccess]);
 
-  const paymentMethods = [
-    { id: 'cash', name: 'Cash', icon: Banknote },
-    { id: 'card', name: 'Card', icon: CreditCard },
-    { id: 'upi', name: 'UPI', icon: Smartphone },
-    { id: 'cheque', name: 'Cheque', icon: Receipt },
-  ];
-
-  const filteredMenuItems = menuItems.filter(item =>
-    item.name.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredMenuItems = useMemo(
+    () =>
+      menuItems.filter((item) =>
+        (item.name || '').toLowerCase().includes(searchTerm.toLowerCase()),
+      ),
+    [menuItems, searchTerm],
   );
 
   if (paymentSuccess && createdOrder) {
-    const subtotal = calculateSubtotal();
-    const discountAmt = discountType === 'percentage'
-      ? (subtotal * discount) / 100
-      : parseFloat(discount) || 0;
-    const afterDiscount = subtotal - discountAmt;
-    const taxAmount = afterDiscount * TAX_RATE;
-    const beforeRoundOff = afterDiscount + taxAmount;
-    const roundOffAmount = Math.round(beforeRoundOff) - beforeRoundOff;
-    const finalAmount = calculateFinalAmount();
-
     return (
       <div className="min-h-screen bg-gray-50">
-        <Toaster position="top-center" />
-
-        <style jsx>{`
-          @media print {
-            body * {
-              visibility: hidden;
-            }
-            #printable-bill,
-            #printable-bill * {
-              visibility: visible;
-            }
-            #printable-bill {
-              position: absolute;
-              left: 0;
-              top: 0;
-              width: 100%;
-            }
-            .no-print,
-            .no-print * {
-              display: none !important;
-            }
-          }
-        `}</style>
+        <style>{PRINT_STYLES}</style>
 
         <div className="flex flex-col items-center justify-center p-6">
           <div className="bg-white rounded-xl shadow-lg max-w-2xl w-full overflow-hidden">
@@ -244,30 +230,29 @@ const ParcelBilling = () => {
               <CheckCircle className="mx-auto mb-2" size={56} />
               <h2 className="text-2xl font-bold">Payment Successful!</h2>
               <p className="mt-1 text-lg">
-                Amount Paid: <span className="font-bold">₹{finalAmount.toFixed(2)}</span>
+                Amount Paid: <span className="font-bold">₹{totals.finalAmount.toFixed(2)}</span>
               </p>
             </div>
 
             <div id="printable-bill" className="p-6 bg-white font-mono text-sm">
               <div className="text-center mb-4">
-                <h1 className="text-xl font-bold">Restaurant Name</h1>
-                <p className="text-xs leading-tight mt-1">Branch Name</p>
-                <p className="text-xs leading-tight">123 Food Street, Area,</p>
-                <p className="text-xs leading-tight">City, State - 500001</p>
-                <p className="text-xs leading-tight mt-1">GSTIN: XXXXXXXXXXXX</p>
-                <p className="text-xs leading-tight">FSSAI: XXXXXXXXXXXX</p>
-                <p className="text-xs leading-tight">TEL: +91 98765 43210</p>
+                <h1 className="text-xl font-bold">RestroManager</h1>
+                <p className="text-xs leading-tight mt-1">Parcel Counter</p>
                 <div className="border-t border-dashed border-gray-400 my-2"></div>
               </div>
 
               <div className="text-xs space-y-1 mb-3">
-                <div className="flex justify-between">
-                  <span>PARCEL ORDER</span>
-                  <span></span>
-                </div>
+                <div>PARCEL ORDER</div>
                 <div className="flex justify-between">
                   <span>Bill No. {createdOrder.orderNumber}</span>
-                  <span>Time {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</span>
+                  <span>
+                    Time{' '}
+                    {new Date().toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: true,
+                    })}
+                  </span>
                 </div>
                 <div>Date {new Date().toLocaleDateString('en-GB')}</div>
                 <div>Customer: {createdOrder.customerName}</div>
@@ -284,7 +269,9 @@ const ParcelBilling = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><td colSpan={4} className="border-t border-dashed border-gray-400"></td></tr>
+                  <tr>
+                    <td colSpan={4} className="border-t border-dashed border-gray-400"></td>
+                  </tr>
                   {selectedItems.map((item, idx) => (
                     <React.Fragment key={idx}>
                       <tr>
@@ -312,11 +299,14 @@ const ParcelBilling = () => {
               <div className="text-xs space-y-1">
                 <div className="flex justify-between">
                   <span>Round Off</span>
-                  <span>{roundOffAmount >= 0 ? '+' : ''}{roundOffAmount.toFixed(2)}</span>
+                  <span>
+                    {totals.roundOffAmount >= 0 ? '+' : ''}
+                    {totals.roundOffAmount.toFixed(2)}
+                  </span>
                 </div>
                 <div className="flex justify-between font-bold text-base">
                   <span>GRAND TOTAL</span>
-                  <span>{finalAmount.toFixed(2)}</span>
+                  <span>{totals.finalAmount.toFixed(2)}</span>
                 </div>
                 <div className="text-center">Paid By {paymentMethod.toUpperCase()}</div>
               </div>
@@ -336,28 +326,28 @@ const ParcelBilling = () => {
                   <tbody>
                     <tr>
                       <td>CGST 2.5%</td>
-                      <td className="text-right px-2">{(subtotal - discountAmt).toFixed(2)}</td>
-                      <td className="text-right">{(taxAmount / 2).toFixed(2)}</td>
+                      <td className="text-right px-2">{totals.afterDiscount.toFixed(2)}</td>
+                      <td className="text-right">{(totals.taxAmount / 2).toFixed(2)}</td>
                     </tr>
                     <tr>
                       <td>SGST 2.5%</td>
-                      <td className="text-right px-2">{(subtotal - discountAmt).toFixed(2)}</td>
-                      <td className="text-right">{(taxAmount / 2).toFixed(2)}</td>
+                      <td className="text-right px-2">{totals.afterDiscount.toFixed(2)}</td>
+                      <td className="text-right">{(totals.taxAmount / 2).toFixed(2)}</td>
                     </tr>
                     <tr className="border-t border-gray-400">
                       <td className="font-semibold">Total Tax</td>
                       <td className="text-right px-2"></td>
-                      <td className="text-right font-semibold">{taxAmount.toFixed(2)}</td>
+                      <td className="text-right font-semibold">{totals.taxAmount.toFixed(2)}</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
 
-              {discount > 0 && (
+              {totals.discountAmount > 0 && (
                 <div className="text-xs mt-2">
                   <div className="flex justify-between">
                     <span>Discount {discountType === 'percentage' ? `(${discount}%)` : ''}:</span>
-                    <span>-₹{discountAmt.toFixed(2)}</span>
+                    <span>-₹{totals.discountAmount.toFixed(2)}</span>
                   </div>
                 </div>
               )}
@@ -367,11 +357,20 @@ const ParcelBilling = () => {
               <div className="text-center text-xs">
                 <p className="font-semibold">Thank You.</p>
                 <p>Please Visit Again</p>
-                <p className="mt-2">Est. Ready: {new Date(createdOrder.estimatedReadyTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</p>
+                {createdOrder.estimatedReadyTime && (
+                  <p className="mt-2">
+                    Est. Ready:{' '}
+                    {new Date(createdOrder.estimatedReadyTime).toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: true,
+                    })}
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="no-print p-6 bg-gray-50 flex gap-3">
+            <div className="no-print p-6 bg-gray-50 flex flex-wrap gap-3">
               <button
                 onClick={printBill}
                 className="flex-1 bg-gradient-to-r from-blue-500 to-blue-600 text-white py-3 rounded-lg font-semibold flex items-center justify-center gap-2 hover:from-blue-600 hover:to-blue-700 transition shadow"
@@ -380,7 +379,13 @@ const ParcelBilling = () => {
                 Print Bill
               </button>
               <button
-                onClick={goToDashboard}
+                onClick={resetForNewOrder}
+                className="flex-1 bg-orange-500 text-white py-3 rounded-lg font-semibold hover:bg-orange-600 transition shadow"
+              >
+                New Parcel Order
+              </button>
+              <button
+                onClick={() => navigate('/cashier/dashboard')}
                 className="flex-1 bg-gray-200 text-gray-800 py-3 rounded-lg font-medium hover:bg-gray-300 transition"
               >
                 Back to Dashboard
@@ -393,14 +398,10 @@ const ParcelBilling = () => {
   }
 
   return (
-    <div className="h-screen bg-gray-50 flex overflow-hidden">
-      <Toaster position="top-center" />
-
-      {/* Menu Items Section */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Header - Compact with button on right */}
+    <div className="min-h-screen lg:h-screen bg-gray-50 flex flex-col lg:flex-row lg:overflow-hidden">
+      <div className="flex-1 flex flex-col lg:overflow-hidden">
         <div className="flex-shrink-0 px-6 py-3 bg-gray-50 border-b border-gray-200">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <Package className="text-orange-600" size={28} />
               <div>
@@ -418,9 +419,8 @@ const ParcelBilling = () => {
           </div>
         </div>
 
-        {/* Menu Items - Now has more space */}
-        <div className="flex-1 px-6 pb-6 pt-4 overflow-hidden">
-          <div className="bg-white p-4 rounded-xl shadow-md border border-gray-100 h-full flex flex-col overflow-hidden">
+        <div className="flex-1 px-6 pb-6 pt-4 lg:overflow-hidden">
+          <div className="bg-white p-4 rounded-xl shadow-md border border-gray-100 h-full flex flex-col lg:overflow-hidden">
             <div className="mb-3">
               <h2 className="text-lg font-bold text-gray-900 mb-2">Select Items</h2>
               <input
@@ -428,7 +428,7 @@ const ParcelBilling = () => {
                 placeholder="Search menu items..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none"
               />
             </div>
 
@@ -448,7 +448,6 @@ const ParcelBilling = () => {
               </div>
             </div>
 
-            {/* Payment Method Section */}
             <div className="border-t pt-3 mb-3">
               <label className="block text-sm font-semibold text-gray-700 mb-2">
                 Payment Method
@@ -459,17 +458,19 @@ const ParcelBilling = () => {
                   onChange={(e) => setPaymentMethod(e.target.value)}
                   className="w-full px-4 py-2 text-sm border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 appearance-none bg-white font-semibold"
                 >
-                  {paymentMethods.map((method) => (
+                  {PAYMENT_METHODS.map((method) => (
                     <option key={method.id} value={method.id}>
                       {method.name}
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none" size={18} />
+                <ChevronDown
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                  size={18}
+                />
               </div>
             </div>
 
-            {/* Discount Section */}
             <div className="border-t pt-3">
               <label className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-1">
                 <Percent size={16} />
@@ -487,9 +488,9 @@ const ParcelBilling = () => {
                 <input
                   type="number"
                   min="0"
-                  max={discountType === 'percentage' ? 100 : calculateSubtotal()}
+                  max={discountType === 'percentage' ? 100 : totals.subtotal}
                   value={discount}
-                  onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => setDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
                   placeholder="0"
                   className="col-span-2 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500"
                 />
@@ -499,18 +500,13 @@ const ParcelBilling = () => {
         </div>
       </div>
 
-      {/* Payment Panel - Full Height */}
-      <div className="w-96 bg-white shadow-2xl border-l border-gray-200 flex flex-col overflow-hidden">
-        {/* Payment Panel Header */}
+      <div className="w-full lg:w-96 bg-white shadow-2xl border-t lg:border-t-0 lg:border-l border-gray-200 flex flex-col lg:overflow-hidden">
         <div className="flex-shrink-0 bg-gradient-to-r from-orange-500 to-orange-600 text-white p-4">
           <h2 className="text-xl font-bold">Payment Details</h2>
         </div>
 
-        {/* Main Content Area - Takes available space */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Scrollable Content */}
+        <div className="flex-1 flex flex-col lg:overflow-hidden">
           <div className="flex-1 overflow-auto p-4 space-y-4">
-            {/* Customer Info */}
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
                 <User className="inline mr-1" size={14} />
@@ -521,11 +517,10 @@ const ParcelBilling = () => {
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="Enter customer name"
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none"
               />
             </div>
 
-            {/* Selected Items */}
             <div>
               <h3 className="font-bold mb-2 text-gray-900 text-sm flex items-center gap-2">
                 <ShoppingBag size={16} />
@@ -539,7 +534,7 @@ const ParcelBilling = () => {
               ) : (
                 <div className="space-y-2">
                   {selectedItems.map((item, index) => (
-                    <div key={index} className="bg-gray-50 rounded-lg p-3 border border-gray-200">
+                    <div key={item.menuItem._id} className="bg-gray-50 rounded-lg p-3 border border-gray-200">
                       <div className="flex items-start justify-between mb-2">
                         <div className="flex-1">
                           <p className="font-semibold text-sm text-gray-900">{item.menuItem.name}</p>
@@ -588,58 +583,39 @@ const ParcelBilling = () => {
             </div>
           </div>
 
-          {/* Fixed Bottom Section - Always at bottom */}
           <div className="flex-shrink-0 p-4 space-y-4 bg-white border-t border-gray-200">
-            {/* Amount Breakdown */}
             <div className="bg-gradient-to-br from-orange-50 to-orange-100 rounded-lg p-4 space-y-2 border border-orange-200">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-700">Subtotal:</span>
-                <span className="font-semibold text-gray-900">₹{calculateSubtotal().toFixed(2)}</span>
+                <span className="font-semibold text-gray-900">₹{totals.subtotal.toFixed(2)}</span>
               </div>
-              {discount > 0 && (
+              {totals.discountAmount > 0 && (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-700">Discount:</span>
                   <span className="font-semibold text-green-600">
-                    -₹{(discountType === 'percentage'
-                      ? (calculateSubtotal() * discount) / 100
-                      : parseFloat(discount)
-                    ).toFixed(2)}
+                    -₹{totals.discountAmount.toFixed(2)}
                     {discountType === 'percentage' && ` (${discount}%)`}
                   </span>
                 </div>
               )}
               <div className="flex justify-between text-sm">
                 <span className="text-gray-700">Tax (5%):</span>
-                <span className="font-semibold text-gray-900">
-                  ₹{((calculateSubtotal() - (discountType === 'percentage'
-                    ? (calculateSubtotal() * discount) / 100
-                    : parseFloat(discount) || 0)) * TAX_RATE).toFixed(2)}
-                </span>
+                <span className="font-semibold text-gray-900">₹{totals.taxAmount.toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-700">Round Off:</span>
                 <span className="font-semibold text-gray-900">
-                  {(() => {
-                    const subtotal = calculateSubtotal();
-                    const afterDiscount = subtotal - (discountType === 'percentage'
-                      ? (subtotal * discount) / 100
-                      : parseFloat(discount) || 0);
-                    const taxAmt = afterDiscount * TAX_RATE;
-                    const beforeRound = afterDiscount + taxAmt;
-                    const roundOff = Math.round(beforeRound) - beforeRound;
-                    return `${roundOff >= 0 ? '+' : ''}₹${roundOff.toFixed(2)}`;
-                  })()}
+                  {`${totals.roundOffAmount >= 0 ? '+' : ''}₹${totals.roundOffAmount.toFixed(2)}`}
                 </span>
               </div>
               <div className="border-t-2 border-orange-300 pt-2 flex justify-between">
                 <span className="font-bold text-gray-900">Total Amount:</span>
                 <span className="font-bold text-2xl text-orange-600">
-                  ₹{calculateFinalAmount().toFixed(2)}
+                  ₹{totals.finalAmount.toFixed(2)}
                 </span>
               </div>
             </div>
 
-            {/* Process Button */}
             <button
               onClick={handleProcessPayment}
               disabled={processing || selectedItems.length === 0 || !customerName.trim()}
@@ -653,11 +629,11 @@ const ParcelBilling = () => {
               ) : (
                 <>
                   <ShoppingBag size={22} />
-                  Create & Pay ₹{calculateFinalAmount().toFixed(2)}
+                  Create &amp; Pay ₹{totals.finalAmount.toFixed(2)}
                 </>
               )}
             </button>
-            <p className="text-xs text-gray-500 text-center mt-2">
+            <p className="text-xs text-gray-500 text-center">
               Order will be sent to kitchen immediately
             </p>
           </div>

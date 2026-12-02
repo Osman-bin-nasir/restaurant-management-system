@@ -3,21 +3,24 @@ import Expense from "../models/Expense.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import CustomError from "../utils/customError.js";
 import mongoose from "mongoose";
+import { parseValidDate } from "../utils/helpers.js";
 
 // ====================== GET REVENUE KPIS ======================
 export const getRevenueKPIs = asyncHandler(async (req, res) => {
   const { branchId } = req.user;
   const { startDate, endDate } = req.query;
 
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  end.setHours(23, 59, 59, 999);
-
   const filter = {
     branchId: new mongoose.Types.ObjectId(branchId),
     status: "paid",
-    createdAt: { $gte: start, $lte: end },
   };
+
+  if (startDate && endDate) {
+    const start = parseValidDate(startDate, "startDate");
+    const end = parseValidDate(endDate, "endDate");
+    end.setHours(23, 59, 59, 999);
+    filter.createdAt = { $gte: start, $lte: end };
+  }
 
   const kpis = await Order.aggregate([
     { $match: filter },
@@ -26,7 +29,7 @@ export const getRevenueKPIs = asyncHandler(async (req, res) => {
         _id: null,
         totalRevenue: { $sum: "$payment.amount" },
         totalOrders: { $sum: 1 },
-        uniqueCustomers: { $addToSet: "$customer" },
+        uniqueCustomers: { $addToSet: "$customerName" },
       },
     },
     {
@@ -34,7 +37,9 @@ export const getRevenueKPIs = asyncHandler(async (req, res) => {
         _id: 0,
         totalRevenue: 1,
         totalOrders: 1,
-        averageOrderValue: { $divide: ["$totalRevenue", "$totalOrders"] },
+        averageOrderValue: {
+          $cond: [{ $gt: ["$totalOrders", 0] }, { $divide: ["$totalRevenue", "$totalOrders"] }, 0],
+        },
         totalCustomers: { $size: "$uniqueCustomers" },
       },
     },
@@ -89,7 +94,8 @@ export const getRevenueForecast = asyncHandler(async (req, res) => {
     sumX2 += i * i;
   });
 
-  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+  const denominator = n * sumX2 - sumX * sumX;
+  const slope = denominator !== 0 ? (n * sumXY - sumX * sumY) / denominator : 0;
   const intercept = (sumY - slope * sumX) / n;
 
   const forecast = [];
@@ -291,10 +297,10 @@ export const getMonthlyRevenue = asyncHandler(async (req, res) => {
       $group: {
         _id: "$items.menuItem",
         totalQuantity: { $sum: "$items.quantity" },
-        totalRevenue: { 
-          $sum: { 
-            $multiply: ["$items.quantity", { $ifNull: ["$items.menuItem.price", 0] }] 
-          } 
+        totalRevenue: {
+          $sum: {
+            $multiply: ["$items.quantity", { $ifNull: ["$items.priceAtOrder", 0] }]
+          }
         }
       }
     },
@@ -746,8 +752,8 @@ export const getRevenueTrends = asyncHandler(async (req, res) => {
       const branchFilter = { branchId: new mongoose.Types.ObjectId(branchId) };
     
       if (startDate && endDate) {
-        const start = new Date(startDate);
-        const end = new Date(endDate);
+        const start = parseValidDate(startDate, "startDate");
+        const end = parseValidDate(endDate, "endDate");
         end.setHours(23, 59, 59, 999);
         dateFilter = { createdAt: { $gte: start, $lte: end } };
         expenseDateFilter = { date: { $gte: start, $lte: end } };
@@ -854,15 +860,18 @@ export const getRevenueTrends = asyncHandler(async (req, res) => {
       kpis.netProfit = kpis.totalRevenue - totalExpenses;
       kpis.totalExpenses = totalExpenses;
     
-      // Combine revenue and expenses over time
-      const expensesMap = new Map(expensesOverTime.map(e => [e._id, e.expenses]));
-      const profitTrend = revenueOverTime.map(r => {
-        const expenses = expensesMap.get(r._id) || 0;
+      // Combine revenue and expenses over time, preserving expense-only days as well
+      const revenueMap = new Map(revenueOverTime.map((r) => [r._id, r.revenue]));
+      const expensesMap = new Map(expensesOverTime.map((e) => [e._id, e.expenses]));
+      const allDates = [...new Set([...revenueMap.keys(), ...expensesMap.keys()])].sort();
+      const profitTrend = allDates.map((date) => {
+        const revenue = revenueMap.get(date) || 0;
+        const expenses = expensesMap.get(date) || 0;
         return {
-          date: r._id,
-          revenue: r.revenue,
-          expenses: expenses,
-          profit: r.revenue - expenses,
+          date,
+          revenue,
+          expenses,
+          profit: revenue - expenses,
         };
       });
     

@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Filter, RefreshCw, Eye, XCircle, Clock, DollarSign } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Search, Filter, RefreshCw, Eye, XCircle, Clock } from 'lucide-react';
 import axios from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext';
-import toast, { Toaster } from 'react-hot-toast';
+import { useSocket } from '../../contexts/SocketContext';
+import toast from 'react-hot-toast';
 
 const MyOrders = () => {
   const { user } = useAuth();
+  const socket = useSocket();
   const [orders, setOrders] = useState([]);
+  const [apiStats, setApiStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -15,34 +18,51 @@ const MyOrders = () => {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showModal, setShowModal] = useState(false);
 
-  // ✅ Fetch orders from API
-  const fetchOrders = async () => {
+  const userId = user?.id || user?._id;
+
+  const fetchOrders = useCallback(async () => {
+    if (!userId) {
+      setError('User not authenticated');
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
 
-      const params = {};
+      const params = { waiterId: userId, limit: 50 };
       if (filterStatus !== 'all') params.status = filterStatus;
       if (filterType !== 'all') params.type = filterType;
 
-      const { data } = await axios.get('/orders', { params });
+      const { data } = await axios.get('/orders', { params, cacheTtl: 0 });
       setOrders(data.orders || []);
+      setApiStats(data.stats || null);
     } catch (err) {
       console.error('Error fetching orders:', err);
       setError(err.response?.data?.message || 'Failed to fetch orders');
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId, filterStatus, filterType]);
 
   useEffect(() => {
-    if (user) {
+    const id = requestAnimationFrame(() => {
       fetchOrders();
-    } else {
-      setError("User not authenticated");
-      setLoading(false);
-    }
-  }, [user, filterStatus, filterType]);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [fetchOrders]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const handleOrderUpdated = (updatedOrder) => {
+      setOrders((prev) => prev.map((o) => (o._id === updatedOrder._id ? updatedOrder : o)));
+      setSelectedOrder((prev) => (prev?._id === updatedOrder._id ? updatedOrder : prev));
+    };
+    socket.on('orderUpdated', handleOrderUpdated);
+    return () => {
+      socket.off('orderUpdated', handleOrderUpdated);
+    };
+  }, [socket]);
 
   // ✅ Status badge styling
   const getStatusBadge = (status) => {
@@ -57,36 +77,40 @@ const MyOrders = () => {
     return styles[status] || 'bg-gray-50 text-gray-700 border border-gray-200';
   };
 
-  // ✅ Filter orders - Fixed to handle both id and _id
-  const filteredOrders = orders.filter((order) => {
-    const searchLower = searchTerm.toLowerCase();
-    
-    // Get the waiter ID from the order (handle both _id and id)
-    const orderWaiterId = order.waiterId?._id || order.waiterId;
-    // Get the current user ID (handle both id and _id)
-    const currentUserId = user?.id || user?._id;
-    
-    const isMyOrder = orderWaiterId?.toString() === currentUserId?.toString();
-    const matchesSearch = (
-      order.orderNumber?.toLowerCase().includes(searchLower) ||
-      order.customerName?.toLowerCase().includes(searchLower)
-    );
-    
-    return isMyOrder && matchesSearch;
-  });
+  const filteredOrders = useMemo(() => {
+    const searchLower = searchTerm.trim().toLowerCase();
+    return orders.filter((order) => {
+      const orderWaiterId = order.waiterId?._id || order.waiterId;
+      const isMyOrder = !userId || orderWaiterId?.toString() === userId.toString();
+      const matchesSearch =
+        !searchLower ||
+        order.orderNumber?.toLowerCase().includes(searchLower) ||
+        order.customerName?.toLowerCase().includes(searchLower);
+      return isMyOrder && matchesSearch;
+    });
+  }, [orders, searchTerm, userId]);
 
-  // ✅ Calculate statistics
-  const stats = {
-    total: filteredOrders.length,
-    placed: filteredOrders.filter((o) => o.status === 'placed').length,
-    inKitchen: filteredOrders.filter((o) => o.status === 'in-kitchen').length,
-    ready: filteredOrders.filter((o) => o.status === 'ready').length,
-    served: filteredOrders.filter((o) => o.status === 'served').length,
-    paid: filteredOrders.filter((o) => o.status === 'paid').length,
-    totalRevenue: filteredOrders
-      .filter((o) => o.status === 'paid')
-      .reduce((sum, o) => sum + o.totalAmount, 0),
-  };
+  const stats = useMemo(
+    () =>
+      apiStats && !searchTerm.trim()
+        ? {
+            total: apiStats.total || 0,
+            placed: apiStats.placed || 0,
+            inKitchen: apiStats.inKitchen || 0,
+            ready: apiStats.ready || 0,
+            served: apiStats.served || 0,
+            paid: apiStats.paid || 0,
+          }
+        : {
+            total: filteredOrders.length,
+            placed: filteredOrders.filter((o) => o.status === 'placed').length,
+            inKitchen: filteredOrders.filter((o) => o.status === 'in-kitchen').length,
+            ready: filteredOrders.filter((o) => o.status === 'ready').length,
+            served: filteredOrders.filter((o) => o.status === 'served').length,
+            paid: filteredOrders.filter((o) => o.status === 'paid').length,
+          },
+    [apiStats, filteredOrders, searchTerm],
+  );
 
   // ✅ View order details
   const viewOrderDetails = (order) => {
@@ -127,7 +151,19 @@ const MyOrders = () => {
             className="w-full bg-red-500 text-white py-1 rounded-lg font-semibold hover:bg-red-600 transition"
             onClick={async () => {
               try {
-                await axios.patch(`/orders/${orderId}/cancel`, { reason: 'Cancelled by waiter' });
+                const targetOrder = orders.find((o) => o._id === orderId);
+                const cancellableIds = (targetOrder?.items || [])
+                  .filter((item) => !['served', 'cancelled'].includes(item.status))
+                  .map((item) => item._id);
+
+                if (cancellableIds.length > 0) {
+                  await axios.patch(`/orders/${orderId}/items/cancel`, {
+                    itemIds: cancellableIds,
+                    reason: 'Cancelled by waiter',
+                  });
+                } else {
+                  await axios.patch(`/orders/${orderId}/cancel`, { reason: 'Cancelled by waiter' });
+                }
                 await fetchOrders();
                 setShowModal(false);
                 toast.dismiss(t.id);
@@ -162,7 +198,6 @@ const MyOrders = () => {
 
   return (
     <div className="p-6 space-y-6 bg-gray-50 min-h-screen">
-      <Toaster />
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -449,7 +484,9 @@ const MyOrders = () => {
                       </div>
                       <div className="text-right">
                         <p className="text-sm text-gray-600">Qty: {item.quantity}</p>
-                        <p className="font-bold text-gray-900">₹{(item.menuItem?.price * item.quantity).toFixed(2)}</p>
+                        <p className="font-bold text-gray-900">
+                          ₹{((item.priceAtOrder ?? item.menuItem?.price ?? 0) * item.quantity).toFixed(2)}
+                        </p>
                       </div>
                     </div>
                   ))}

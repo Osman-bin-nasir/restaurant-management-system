@@ -39,25 +39,22 @@ const DineIn = () => {
   const navigate = useNavigate();
   const socket = useSocket();
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  useEffect(() => {
-    if (socket) {
-      socket.on('tableUpdated', (updatedTable) => {
-        setTables((prevTables) =>
-          prevTables.map((table) =>
-            table._id === updatedTable._id ? updatedTable : table
-          )
-        );
-      });
-
-      return () => {
-        socket.off('tableUpdated');
-      };
+  const recomputeTableStats = (tableList) => {
+    let available = 0;
+    let occupied = 0;
+    let reserved = 0;
+    for (const table of tableList) {
+      if (table.status === 'available') available += 1;
+      else if (table.status === 'occupied') occupied += 1;
+      else if (table.status === 'reserved') reserved += 1;
     }
-  }, [socket]);
+    return withOccupancyRate({
+      total: tableList.length,
+      available,
+      occupied,
+      reserved,
+    });
+  };
 
   const fetchData = async () => {
     try {
@@ -78,6 +75,31 @@ const DineIn = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      fetchData();
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const handleTableUpdated = (updatedTable) => {
+      setTables((prevTables) => {
+        const nextTables = prevTables.map((table) =>
+          table._id === updatedTable._id ? updatedTable : table
+        );
+        setStats(recomputeTableStats(nextTables));
+        return nextTables;
+      });
+    };
+
+    socket.on('tableUpdated', handleTableUpdated);
+    return () => {
+      socket.off('tableUpdated', handleTableUpdated);
+    };
+  }, [socket]);
 
   const getTableStatusColor = (status) => {
     const colors = {

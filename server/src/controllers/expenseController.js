@@ -1,29 +1,44 @@
+import mongoose from 'mongoose';
 import Expense from '../models/Expense.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import CustomError from '../utils/customError.js';
-import mongoose from 'mongoose';
+import { parsePagination, parseValidDate } from '../utils/helpers.js';
+
+const ALLOWED_SORT_FIELDS = new Set(['date', 'amount', 'category', 'createdAt']);
 
 // @desc    Get all expenses
 // @route   GET /api/expenses
 // @access  Private/Admin
 export const getAllExpenses = asyncHandler(async (req, res) => {
   const { branchId } = req.user;
-  const { page = 1, limit = 10, sortBy = 'date', sortOrder = 'desc', category, startDate, endDate } = req.query;
+  const { sortBy = 'date', sortOrder = 'desc', category, startDate, endDate } = req.query;
+  const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 10, maxLimit: 100 });
+
+  const safeSortBy = ALLOWED_SORT_FIELDS.has(sortBy) ? sortBy : 'date';
+  const safeSortOrder = sortOrder === 'asc' ? 1 : -1;
 
   const filter = { branchId: new mongoose.Types.ObjectId(branchId) };
 
-  if (category) {
+  if (category && category !== 'all') {
     filter.category = category;
   }
 
-  if (startDate && endDate) {
-    filter.date = { $gte: new Date(startDate), $lte: new Date(endDate) };
+  if (startDate || endDate) {
+    filter.date = {};
+    if (startDate) {
+      filter.date.$gte = parseValidDate(startDate, 'startDate');
+    }
+    if (endDate) {
+      const end = parseValidDate(endDate, 'endDate');
+      end.setHours(23, 59, 59, 999);
+      filter.date.$lte = end;
+    }
   }
 
   const expensesQuery = Expense.find(filter)
-    .sort({ [sortBy]: sortOrder })
-    .skip((page - 1) * limit)
-    .limit(parseInt(limit))
+    .sort({ [safeSortBy]: safeSortOrder })
+    .skip(skip)
+    .limit(limit)
     .populate('approvedBy', 'name')
     .lean();
 
@@ -37,7 +52,7 @@ export const getAllExpenses = asyncHandler(async (req, res) => {
     count: expenses.length,
     total,
     totalPages: Math.ceil(total / limit),
-    currentPage: parseInt(page),
+    currentPage: page,
     data: expenses,
   });
 });
@@ -47,17 +62,20 @@ export const getAllExpenses = asyncHandler(async (req, res) => {
 // @access  Private/Admin
 export const createExpense = asyncHandler(async (req, res) => {
   const { category, amount, description, date } = req.body;
-  const { branchId, _id: userId } = req.user;
+  const { branchId, id: userId } = req.user;
 
-  if (!category || !amount || !date) {
-    throw new CustomError('Please provide category, amount, and date', 400);
+  const numericAmount = Number(amount);
+  if (!category?.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0 || !date) {
+    throw new CustomError('Please provide a valid category, positive amount, and date', 400);
   }
 
+  const parsedDate = parseValidDate(date, 'date');
+
   const expense = await Expense.create({
-    category,
-    amount,
-    description,
-    date,
+    category: category.trim(),
+    amount: numericAmount,
+    description: description?.trim() || '',
+    date: parsedDate,
     branchId,
     approvedBy: userId,
   });
@@ -69,7 +87,9 @@ export const createExpense = asyncHandler(async (req, res) => {
 // @route   GET /api/expenses/:id
 // @access  Private/Admin
 export const getExpenseById = asyncHandler(async (req, res) => {
-  const expense = await Expense.findById(req.params.id).populate('approvedBy', 'name');
+  const expense = await Expense.findById(req.params.id)
+    .populate('approvedBy', 'name')
+    .lean();
 
   if (!expense || expense.branchId.toString() !== req.user.branchId.toString()) {
     throw new CustomError(`Expense not found with id of ${req.params.id}`, 404);
@@ -82,18 +102,40 @@ export const getExpenseById = asyncHandler(async (req, res) => {
 // @route   PUT /api/expenses/:id
 // @access  Private/Admin
 export const updateExpense = asyncHandler(async (req, res) => {
-  let expense = await Expense.findById(req.params.id);
+  const expense = await Expense.findById(req.params.id);
 
   if (!expense || expense.branchId.toString() !== req.user.branchId.toString()) {
     throw new CustomError(`Expense not found with id of ${req.params.id}`, 404);
   }
 
-  expense = await Expense.findByIdAndUpdate(req.params.id, req.body, {
+  // Whitelist mutable fields to prevent mass assignment of branchId / approvedBy
+  const updates = {};
+  if (req.body.category !== undefined) {
+    if (!String(req.body.category).trim()) {
+      throw new CustomError('Category cannot be empty', 400);
+    }
+    updates.category = String(req.body.category).trim();
+  }
+  if (req.body.amount !== undefined) {
+    const numericAmount = Number(req.body.amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw new CustomError('Amount must be a positive number', 400);
+    }
+    updates.amount = numericAmount;
+  }
+  if (req.body.description !== undefined) {
+    updates.description = String(req.body.description).trim();
+  }
+  if (req.body.date !== undefined) {
+    updates.date = parseValidDate(req.body.date, 'date');
+  }
+
+  const updatedExpense = await Expense.findByIdAndUpdate(req.params.id, updates, {
     new: true,
     runValidators: true,
   });
 
-  res.status(200).json({ success: true, data: expense });
+  res.status(200).json({ success: true, data: updatedExpense });
 });
 
 // @desc    Delete an expense

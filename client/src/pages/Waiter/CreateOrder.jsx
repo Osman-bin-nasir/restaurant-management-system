@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Search,
   ShoppingCart,
@@ -13,7 +13,7 @@ import {
   AlertCircle,
   Trash2
 } from 'lucide-react';
-import toast, { Toaster } from 'react-hot-toast';
+import toast from 'react-hot-toast';
 import axios from '../../api/axios';
 
 const CreateOrder = () => {
@@ -25,114 +25,47 @@ const CreateOrder = () => {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [orderType, setOrderType] = useState('dine-in');
   const [selectedTable, setSelectedTable] = useState(null);
+  const [confirmedTableNumber, setConfirmedTableNumber] = useState(null);
   const [customerName, setCustomerName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
 
-  const categories = ['All', 'Pizza', 'Burger', 'Main Course', 'Beverage', 'Dessert'];
+  const categories = useMemo(() => {
+    const unique = Array.from(
+      new Set(menuItems.filter((item) => item.availability && item.category).map((item) => item.category))
+    );
+    return ['All', ...unique];
+  }, [menuItems]);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
+      const [menuRes, tablesRes] = await Promise.all([
+        axios.get('/menu'),
+        axios.get('/tables/available'),
+      ]);
 
-      // const mockMenuItems = [
-      //     {
-      //         _id: '1',
-      //         name: 'Margherita Pizza',
-      //         category: 'Pizza',
-      //         price: 299,
-      //         description: 'Classic cheese pizza with fresh basil and tomato sauce',
-      //         image: 'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=500',
-      //         cookingTime: 15,
-      //         availability: true
-      //     },
-      //     {
-      //         _id: '2',
-      //         name: 'Veg Burger',
-      //         category: 'Burger',
-      //         price: 199,
-      //         description: 'Crispy veggie patty with lettuce and mayo',
-      //         image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500',
-      //         cookingTime: 10,
-      //         availability: true
-      //     },
-      //     {
-      //         _id: '3',
-      //         name: 'Chicken Biryani',
-      //         category: 'Main Course',
-      //         price: 349,
-      //         description: 'Aromatic rice cooked with marinated chicken and spices',
-      //         image: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500',
-      //         cookingTime: 25,
-      //         availability: true
-      //     },
-      //     {
-      //         _id: '4',
-      //         name: 'Cold Coffee',
-      //         category: 'Beverage',
-      //         price: 149,
-      //         description: 'Chilled coffee blended with milk and ice cream',
-      //         image: 'https://images.unsplash.com/photo-1517487881594-2787fef5ebf7?w=500',
-      //         cookingTime: 5,
-      //         availability: true
-      //     },
-      //     {
-      //         _id: '5',
-      //         name: 'Gulab Jamun',
-      //         category: 'Dessert',
-      //         price: 99,
-      //         description: 'Soft fried balls soaked in sugar syrup',
-      //         image: 'https://images.unsplash.com/photo-1589301760014-677d6e7e6bda?w=500',
-      //         cookingTime: 5,
-      //         availability: true
-      //     },
-      //     {
-      //         _id: '6',
-      //         name: 'Pepperoni Pizza',
-      //         category: 'Pizza',
-      //         price: 399,
-      //         description: 'Loaded with pepperoni and mozzarella cheese',
-      //         image: 'https://images.unsplash.com/photo-1628840042765-356cda07504e?w=500',
-      //         cookingTime: 15,
-      //         availability: true
-      //     }
-      // ];
-
-      const fetchMenuItems = async () => {
-        try {
-          const res = await axios.get("/menu");
-          if (res.data.success) {
-            setMenuItems(res.data.MenuItems);
-            // setFilteredItems(res.data.MenuItems);
-          }
-        } catch (err) {
-          console.error("Failed to fetch menu items:", err);
-        }
-      };
-      fetchMenuItems();
-
-      const fetchTables = async () => {
-        try {
-          const res = await axios.get("/tables/available");
-          if (res.data.success) {
-            setTables(res.data.tables);
-          }
-        } catch (err) {
-          console.error("Failed to fetch tables:", err);
-        }
-      };
-      fetchTables();
+      if (menuRes.data?.success) {
+        setMenuItems(menuRes.data.MenuItems || []);
+      }
+      if (tablesRes.data?.success) {
+        setTables(tablesRes.data.tables || []);
+      }
     } catch (error) {
       console.error('Failed to fetch data:', error);
+      toast.error('Failed to load menu and tables');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      fetchData();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [fetchData]);
 
   const filteredMenu = menuItems.filter(item => {
     const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -241,17 +174,16 @@ const CreateOrder = () => {
       const res = await axios.post("/orders", orderData);
   
       if (res.data.success) {
+        const chosenTable = tables.find((t) => t._id === selectedTable);
+        setConfirmedTableNumber(chosenTable?.tableNumber ?? res.data.order?.tableId?.tableNumber ?? null);
         setOrderNumber(res.data.order.orderNumber);
         setSuccess(true);
-  
-        // 🔥 remove the selected table locally (no refresh needed)
+
         if (orderType === 'dine-in' && selectedTable) {
-          setTables(prev => prev.filter(t => t._id !== selectedTable));
+          setTables((prev) => prev.filter((t) => t._id !== selectedTable));
         }
-  
-        
       } else {
-        alert(res.data.message || 'Failed to place order');
+        toast.error(res.data.message || 'Failed to place order');
       }
     } catch (err) {
       console.error('Order submission failed:', err);
@@ -336,11 +268,11 @@ const CreateOrder = () => {
               <span className="text-gray-600">Type:</span>
               <span className="font-semibold text-gray-900 capitalize">{orderType}</span>
             </div>
-            {orderType === 'dine-in' && selectedTable && (
+            {orderType === 'dine-in' && confirmedTableNumber !== null && (
               <div className="flex justify-between text-sm">
                 <span className="text-gray-600">Table:</span>
                 <span className="font-semibold text-gray-900">
-                  #{tables.find(t => t._id === selectedTable)?.tableNumber}
+                  #{confirmedTableNumber}
                 </span>
               </div>
             )}
@@ -373,8 +305,7 @@ const CreateOrder = () => {
   }  
 
   return (
-    <div className="h-screen overflow-hidden bg-gray-50 flex">
-      <Toaster />
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-gray-50 flex flex-col lg:flex-row">
       {/* Left Side - Menu */}
       <div className="flex-1 overflow-y-auto">
         {/* Header */}

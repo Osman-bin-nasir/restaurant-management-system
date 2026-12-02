@@ -1,10 +1,11 @@
-import { getIo } from "../utils/socket.js";
+import { emitEvent } from "../utils/socket.js";
 import Order from "../models/Order.js";
-import User from "../models/User.js";
 import Table from "../models/Table.js";
 import CustomError from "../utils/customError.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
-import mongoose from "mongoose";
+import { assertBranchAccess, calculateSplitAmounts } from "../utils/helpers.js";
+
+const ALLOWED_BILL_SORT_FIELDS = new Set(["createdAt", "totalAmount", "orderNumber"]);
 
 // ====================== PROCESS PAYMENT (ENHANCED) ======================
 export const processPayment = asyncHandler(async (req, res) => {
@@ -22,6 +23,7 @@ export const processPayment = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId).populate('tableId');
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   if (order.status === "paid") {
     throw new CustomError("Order already paid", 400);
@@ -66,7 +68,7 @@ export const processPayment = asyncHandler(async (req, res) => {
     .populate("cashierId", "name")
     .populate("tableId", "tableNumber");
 
-  getIo().emit("orderUpdated", populatedOrder);
+  emitEvent("orderUpdated", populatedOrder);
 
   // ✅ Automatically clear table if it's a dine-in order
   if (order.tableId) {
@@ -74,7 +76,7 @@ export const processPayment = asyncHandler(async (req, res) => {
       status: "available",
       currentOrderId: null
     }, { new: true });
-    getIo().emit("tableUpdated", updatedTable);
+    if (updatedTable) emitEvent("tableUpdated", updatedTable);
   }
 
   res.status(200).json({
@@ -94,30 +96,34 @@ export const generateBill = asyncHandler(async (req, res) => {
     .populate("branchId", "name location contact");
 
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
-  // ✅ Aggregate duplicate items by menuItem ID
+  // Aggregate active (non-cancelled) items by menuItem ID with null-safe fallbacks
   const itemMap = new Map();
-  
-  order.items.forEach(item => {
-    const key = item.menuItem._id.toString();
-    
-    if (itemMap.has(key)) {
-      // Item already exists, increase quantity and amount
-      const existing = itemMap.get(key);
-      existing.qty += item.quantity;
-      existing.amount = existing.price * existing.qty;
-    } else {
-      // New item, add to map
-      itemMap.set(key, {
-        name: item.menuItem.name,
-        category: item.menuItem.category,
-        price: item.menuItem.price,
-        qty: item.quantity,
-        notes: item.notes || '',
-        amount: item.menuItem.price * item.quantity
-      });
-    }
-  });
+
+  order.items
+    .filter((item) => item.status !== "cancelled")
+    .forEach((item) => {
+      const unitPrice = item.priceAtOrder ?? item.menuItem?.price ?? 0;
+      const itemName = item.menuItem?.name || "Removed Menu Item";
+      const itemCategory = item.menuItem?.category || "Other";
+      const key = `${item.menuItem?._id?.toString() || item._id.toString()}:${unitPrice}`;
+
+      if (itemMap.has(key)) {
+        const existing = itemMap.get(key);
+        existing.qty += item.quantity;
+        existing.amount = existing.price * existing.qty;
+      } else {
+        itemMap.set(key, {
+          name: itemName,
+          category: itemCategory,
+          price: unitPrice,
+          qty: item.quantity,
+          notes: item.notes || '',
+          amount: unitPrice * item.quantity
+        });
+      }
+    });
 
   // Convert map to array
   const aggregatedItems = Array.from(itemMap.values());
@@ -179,11 +185,14 @@ export const getPendingBills = asyncHandler(async (req, res) => {
     filter.type = type;
   }
 
+  const safeSortBy = ALLOWED_BILL_SORT_FIELDS.has(sortBy) ? sortBy : "createdAt";
+
   const orders = await Order.find(filter)
     .populate("items.menuItem", "name price")
     .populate("waiterId", "name email")
     .populate("tableId", "tableNumber")
-    .sort({ [sortBy]: -1 });
+    .sort({ [safeSortBy]: -1 })
+    .lean();
 
   const bills = orders.map(order => ({
     orderId: order._id,
@@ -191,11 +200,13 @@ export const getPendingBills = asyncHandler(async (req, res) => {
     tableNumber: order.tableId?.tableNumber || "Parcel",
     customerName: order.customerName,
     type: order.type,
-    items: order.items.map(item => ({
-      name: item.menuItem.name,
-      quantity: item.quantity,
-      price: item.menuItem.price
-    })),
+    items: (order.items || [])
+      .filter((item) => item.status !== "cancelled")
+      .map(item => ({
+        name: item.menuItem?.name || "Removed Menu Item",
+        quantity: item.quantity,
+        price: item.priceAtOrder ?? item.menuItem?.price ?? 0
+      })),
     totalAmount: order.totalAmount,
     status: order.status,
     waiterId: order.waiterId?.name,
@@ -321,9 +332,13 @@ export const getCashierStats = asyncHandler(async (req, res) => {
   }));
 
   orders.forEach(order => {
-    const hour = new Date(order.payment.paidAt).getHours();
-    hourlyBreakdown[hour].count++;
-    hourlyBreakdown[hour].amount += order.payment?.amount || 0;
+    const paidAt = order.payment?.paidAt || order.createdAt;
+    if (!paidAt) return;
+    const hour = new Date(paidAt).getHours();
+    if (Number.isInteger(hour) && hour >= 0 && hour < 24) {
+      hourlyBreakdown[hour].count++;
+      hourlyBreakdown[hour].amount += order.payment?.amount || 0;
+    }
   });
 
   res.status(200).json({
@@ -410,12 +425,21 @@ export const refundOrder = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId).populate('tableId');
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
-  if (!order.payment) {
+  if (!order.payment || !order.payment.amount) {
     throw new CustomError("Order has not been paid yet", 400);
   }
 
-  const actualRefundAmount = refundAmount || order.payment.amount;
+  if (order.payment.status === "refunded" || order.payment.refund?.processedAt) {
+    throw new CustomError("Order has already been refunded", 400);
+  }
+
+  const actualRefundAmount = refundAmount !== undefined ? Number(refundAmount) : order.payment.amount;
+
+  if (!Number.isFinite(actualRefundAmount) || actualRefundAmount <= 0) {
+    throw new CustomError("Refund amount must be a positive number", 400);
+  }
 
   if (actualRefundAmount > order.payment.amount) {
     throw new CustomError("Refund amount cannot exceed paid amount", 400);
@@ -430,18 +454,25 @@ export const refundOrder = asyncHandler(async (req, res) => {
 
   // Mark order as cancelled if full refund
   if (actualRefundAmount === order.payment.amount) {
+    order.payment.status = "refunded";
     order.status = "cancelled";
     
     // Free up table if dine-in
     if (order.tableId) {
-      await Table.findByIdAndUpdate(order.tableId._id, {
-        status: "available",
-        currentOrderId: null
-      });
+      const updatedTable = await Table.findByIdAndUpdate(
+        order.tableId._id,
+        {
+          status: "available",
+          currentOrderId: null
+        },
+        { new: true }
+      );
+      if (updatedTable) emitEvent("tableUpdated", updatedTable);
     }
   }
 
   await order.save();
+  emitEvent("orderUpdated", order);
 
   res.status(200).json({
     success: true,
@@ -459,38 +490,36 @@ export const refundOrder = asyncHandler(async (req, res) => {
 // ====================== SPLIT BILL ======================
 export const splitBill = asyncHandler(async (req, res) => {
   const { orderId, numberOfWays } = req.body;
+  const ways = Number.parseInt(numberOfWays, 10);
 
-  if (!orderId || !numberOfWays || numberOfWays < 2) {
-    throw new CustomError("Order ID and numberOfWays (min 2) are required", 400);
+  if (!orderId || !Number.isInteger(ways) || ways < 2 || ways > 50) {
+    throw new CustomError("Order ID and numberOfWays (2 to 50) are required", 400);
   }
 
   const order = await Order.findById(orderId)
-    .populate("items.menuItem", "name price");
+    .populate("items.menuItem", "name price")
+    .lean();
 
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   const totalAmount = order.totalAmount;
-  const splitAmount = Math.ceil(totalAmount / numberOfWays);
-  const remainder = totalAmount % numberOfWays;
+  const splitAmounts = calculateSplitAmounts(totalAmount, ways);
 
-  const splits = [];
-  for (let i = 0; i < numberOfWays; i++) {
-    const amount = i === numberOfWays - 1 ? splitAmount + remainder : splitAmount;
-    splits.push({
-      splitNumber: i + 1,
-      amount: amount,
-      status: "pending"
-    });
-  }
+  const splits = splitAmounts.map((amount, i) => ({
+    splitNumber: i + 1,
+    amount,
+    status: "pending"
+  }));
 
   res.status(200).json({
     success: true,
-    message: `Bill split into ${numberOfWays} parts`,
+    message: `Bill split into ${ways} parts`,
     billSplit: {
       orderId: order._id,
       orderNumber: order.orderNumber,
       totalAmount: totalAmount,
-      numberOfWays: numberOfWays,
+      numberOfWays: ways,
       splits: splits
     }
   });
@@ -506,11 +535,13 @@ export const voidTransaction = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId).populate('tableId');
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   if (order.status !== "paid") {
     throw new CustomError("Only paid orders can be voided", 400);
   }
 
+  order.payment.status = "unpaid";
   order.payment.voided = {
     reason: reason,
     voidedBy: cashierId,
@@ -519,8 +550,8 @@ export const voidTransaction = asyncHandler(async (req, res) => {
 
   order.status = "served"; // Back to served status
 
-  // Keep table occupied since order is back to served
   await order.save();
+  emitEvent("orderUpdated", order);
 
   res.status(200).json({
     success: true,

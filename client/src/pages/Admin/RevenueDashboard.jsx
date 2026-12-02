@@ -2,15 +2,76 @@ import { useState, useEffect, useCallback } from 'react';
 import { subDays, format } from 'date-fns';
 import api from '../../api/axios';
 import { useAuth } from '../../contexts/AuthContext.jsx';
-import { AlertTriangle, TrendingUp, TrendingDown, DollarSign, ShoppingCart } from 'lucide-react';
+import { AlertTriangle, TrendingUp, TrendingDown, IndianRupee, ShoppingCart } from 'lucide-react';
 
-// Import new components
 import DateRangeFilter from '../../components/revenue/DateRangeFilter';
 import KPIWidget from '../../components/revenue/KPIWidget';
 import ProfitTrendChart from '../../components/revenue/ProfitTrendChart';
 import BreakdownPieChart from '../../components/revenue/BreakdownPieChart';
 import TopItemsTable from '../../components/revenue/TopItemsTable';
 import Loader from '../../components/Loader';
+
+const mergeRevenueData = (summaryData, parcelRevenueData) => {
+  if (!summaryData) return null;
+
+  const parcelSeries = Array.isArray(parcelRevenueData?.revenueOverTime)
+    ? parcelRevenueData.revenueOverTime
+    : [];
+  const parcelTotalRevenue = parcelSeries.reduce((acc, cur) => acc + Number(cur.revenue || 0), 0);
+  const parcelTotalOrders = parcelSeries.reduce((acc, cur) => acc + Number(cur.orders || 0), 0);
+
+  const baseKpis = summaryData.kpis || {};
+  const totalRevenue = Number(baseKpis.totalRevenue || 0) + parcelTotalRevenue;
+  const totalExpenses = Number(baseKpis.totalExpenses || 0);
+  const totalOrders = Number(baseKpis.totalOrders || 0) + parcelTotalOrders;
+
+  const trendByDate = new Map();
+  for (const trend of summaryData.trends?.profitTrend || []) {
+    trendByDate.set(trend.date, {
+      date: trend.date,
+      revenue: Number(trend.revenue || 0),
+      expenses: Number(trend.expenses || 0),
+      profit: Number(trend.revenue || 0) - Number(trend.expenses || 0),
+    });
+  }
+
+  for (const item of parcelSeries) {
+    const existing = trendByDate.get(item._id);
+    const parcelRev = Number(item.revenue || 0);
+    if (existing) {
+      existing.revenue += parcelRev;
+      existing.profit = existing.revenue - existing.expenses;
+    } else {
+      trendByDate.set(item._id, {
+        date: item._id,
+        revenue: parcelRev,
+        expenses: 0,
+        profit: parcelRev,
+      });
+    }
+  }
+
+  const profitTrend = [...trendByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    ...summaryData,
+    kpis: {
+      ...baseKpis,
+      totalRevenue,
+      totalExpenses,
+      netProfit: totalRevenue - totalExpenses,
+      totalOrders,
+    },
+    trends: {
+      ...(summaryData.trends || {}),
+      profitTrend,
+    },
+    breakdowns: {
+      paymentMethods: summaryData.breakdowns?.paymentMethods || [],
+      topItems: summaryData.breakdowns?.topItems || [],
+    },
+  };
+};
 
 const RevenueDashboard = () => {
   const [data, setData] = useState(null);
@@ -32,60 +93,15 @@ const RevenueDashboard = () => {
     setError(null);
     try {
       const params = {};
-      if (dateRange.startDate) {
-        params.startDate = dateRange.startDate;
-      }
-      if (dateRange.endDate) {
-        params.endDate = dateRange.endDate;
-      }
+      if (dateRange.startDate) params.startDate = dateRange.startDate;
+      if (dateRange.endDate) params.endDate = dateRange.endDate;
 
       const [summaryRes, parcelRevenueRes] = await Promise.all([
-        api.get('/revenue/summary', {
-          params,
-        }),
-        api.get('/parcel-revenue/summary', { // Changed endpoint
-          params, // No need to limit, we need all data for the date range
-        }),
+        api.get('/revenue/summary', { params }),
+        api.get('/parcel-revenue/summary', { params }),
       ]);
 
-      const summaryData = summaryRes.data;
-      const parcelRevenueData = parcelRevenueRes.data;
-
-      if (summaryData && parcelRevenueData) {
-        // Combine KPIs
-        const parcelTotalRevenue = parcelRevenueData.revenueOverTime.reduce((acc, cur) => acc + cur.revenue, 0);
-        summaryData.kpis.totalRevenue = (summaryData.kpis.totalRevenue || 0) + parcelTotalRevenue;
-        // Note: We don't have a total parcel order count here, so we'll need to adjust if that's needed.
-
-        // Combine profit trends
-        const parcelRevenueMap = new Map(parcelRevenueData.revenueOverTime.map(item => [item._id, item.revenue]));
-
-        summaryData.trends.profitTrend = summaryData.trends.profitTrend.map(trend => {
-          const parcelRevenue = parcelRevenueMap.get(trend.date) || 0;
-          return {
-            ...trend,
-            revenue: trend.revenue + parcelRevenue,
-            profit: trend.profit + parcelRevenue, // Assuming parcel orders don't have separate expenses tracked here
-          };
-        });
-
-        // Add dates from parcel orders that might not be in table orders
-        parcelRevenueData.revenueOverTime.forEach(item => {
-          if (!summaryData.trends.profitTrend.some(trend => trend.date === item._id)) {
-            summaryData.trends.profitTrend.push({
-              date: item._id,
-              revenue: item.revenue,
-              expenses: 0, // Assuming no separate expenses for parcel orders
-              profit: item.revenue,
-            });
-          }
-        });
-
-        // Sort the trend data by date
-        summaryData.trends.profitTrend.sort((a, b) => new Date(a.date) - new Date(b.date));
-      }
-
-      setData(summaryData);
+      setData(mergeRevenueData(summaryRes.data, parcelRevenueRes.data));
     } catch (err) {
       console.error('Error fetching revenue summary:', err);
       setError(err.response?.data?.message || 'Failed to fetch revenue data. Please try again.');
@@ -95,16 +111,18 @@ const RevenueDashboard = () => {
   }, [dateRange]);
 
   useEffect(() => {
-    if (user?.id) {
+    if (!user?.id) return undefined;
+    const id = requestAnimationFrame(() => {
       fetchData();
-    }
+    });
+    return () => cancelAnimationFrame(id);
   }, [fetchData, user?.id]);
 
   const kpiData = [
-    { title: 'Total Revenue', value: data?.kpis.totalRevenue, icon: DollarSign, color: 'text-green-500' },
-    { title: 'Net Profit', value: data?.kpis.netProfit, icon: TrendingUp, color: 'text-blue-500' },
+    { title: 'Total Revenue', value: data?.kpis.totalRevenue, icon: IndianRupee, color: 'text-emerald-600' },
+    { title: 'Net Profit', value: data?.kpis.netProfit, icon: TrendingUp, color: 'text-blue-600' },
     { title: 'Total Expenses', value: data?.kpis.totalExpenses, icon: TrendingDown, color: 'text-red-500' },
-    { title: 'Total Orders', value: data?.kpis.totalOrders, formatAsCurrency: false, icon: ShoppingCart, color: 'text-yellow-500' },
+    { title: 'Total Orders', value: data?.kpis.totalOrders, formatAsCurrency: false, icon: ShoppingCart, color: 'text-orange-500' },
   ];
 
   return (
@@ -112,7 +130,7 @@ const RevenueDashboard = () => {
       <header className="flex flex-wrap justify-between items-center gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-bold text-gray-800">Revenue Dashboard</h1>
-          <p className="text-gray-500">An overview of your business's financial performance.</p>
+          <p className="text-gray-500">An overview of your business&apos;s financial performance.</p>
         </div>
       </header>
 
@@ -136,15 +154,14 @@ const RevenueDashboard = () => {
         </div>
       ) : data ? (
         <main className="mt-6 grid grid-cols-1 gap-6">
-          {/* KPIs */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {kpiData.map(kpi => <KPIWidget key={kpi.title} {...kpi} />)}
+            {kpiData.map((kpi) => (
+              <KPIWidget key={kpi.title} {...kpi} />
+            ))}
           </div>
 
-          {/* Main Chart */}
           <ProfitTrendChart data={data.trends.profitTrend} />
 
-          {/* Breakdowns */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-1">
               <BreakdownPieChart data={data.breakdowns.paymentMethods} />

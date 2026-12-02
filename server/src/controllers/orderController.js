@@ -1,4 +1,4 @@
-import { getIo } from "../utils/socket.js";
+import { emitEvent } from "../utils/socket.js";
 import mongoose from "mongoose";
 import { buildOrderFilter } from "../services/orderService.js";
 import Order from "../models/Order.js";
@@ -6,6 +6,7 @@ import MenuItem from "../models/MenuItem.js";
 import Table from "../models/Table.js";
 import CustomError from "../utils/customError.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
+import { assertBranchAccess, parsePagination } from "../utils/helpers.js";
 
 // ====================== CREATE ORDER ======================
 export const createOrder = asyncHandler(async (req, res) => {
@@ -92,10 +93,17 @@ export const createOrder = asyncHandler(async (req, res) => {
 
   // ✅ Update table status if dine-in
   if (type === "dine-in") {
-    await Table.findByIdAndUpdate(tableId, {
-      status: "occupied",
-      currentOrderId: newOrder._id
-    });
+    const updatedTable = await Table.findByIdAndUpdate(
+      tableId,
+      {
+        status: "occupied",
+        currentOrderId: newOrder._id
+      },
+      { new: true }
+    )
+      .populate("branchId", "name location")
+      .populate("currentOrderId", "orderNumber totalAmount status");
+    if (updatedTable) emitEvent("tableUpdated", updatedTable);
   }
 
   // ✅ Populate and return
@@ -106,7 +114,7 @@ export const createOrder = asyncHandler(async (req, res) => {
     .populate("branchId", "name");
 
   // Emit a socket event for the new order
-  getIo().emit("newOrder", populatedOrder);
+  emitEvent("newOrder", populatedOrder);
 
   res.status(201).json({
     success: true,
@@ -117,7 +125,7 @@ export const createOrder = asyncHandler(async (req, res) => {
 
 // ====================== GET ALL ORDERS ======================
 export const getAllOrders = asyncHandler(async (req, res) => {
-  const { page = 1, limit = 10 } = req.query;
+  const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 10, maxLimit: 100 });
   const filter = buildOrderFilter({ query: req.query, user: req.user });
 
   const ordersQuery = Order.find(filter)
@@ -127,8 +135,8 @@ export const getAllOrders = asyncHandler(async (req, res) => {
     .populate("tableId", "tableNumber capacity")
     .populate("branchId", "name")
     .sort({ createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(parseInt(limit))
+    .skip(skip)
+    .limit(limit)
     .lean();
 
   // Get today's date at midnight
@@ -136,12 +144,15 @@ export const getAllOrders = asyncHandler(async (req, res) => {
   startOfToday.setHours(0, 0, 0, 0);
 
   // Get stats based on the same filter
-  const aggregateFilter = {
-    ...filter,
-    branchId: new mongoose.Types.ObjectId(filter.branchId),
-  };
-  if (aggregateFilter.waiterId) {
+  const aggregateFilter = { ...filter };
+  if (aggregateFilter.branchId && mongoose.isValidObjectId(aggregateFilter.branchId)) {
+    aggregateFilter.branchId = new mongoose.Types.ObjectId(aggregateFilter.branchId);
+  }
+  if (aggregateFilter.waiterId && mongoose.isValidObjectId(aggregateFilter.waiterId)) {
     aggregateFilter.waiterId = new mongoose.Types.ObjectId(aggregateFilter.waiterId);
+  }
+  if (aggregateFilter.tableId && mongoose.isValidObjectId(aggregateFilter.tableId)) {
+    aggregateFilter.tableId = new mongoose.Types.ObjectId(aggregateFilter.tableId);
   }
   const statsQuery = Order.aggregate([
     { $match: aggregateFilter },
@@ -199,6 +210,7 @@ export const getOrderById = asyncHandler(async (req, res) => {
     .populate("branchId", "name location");
 
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   res.status(200).json({
     success: true,
@@ -228,6 +240,7 @@ export const updateItemStatus = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   // Find items to update
   const itemsToUpdate = order.items.filter(item => 
@@ -294,7 +307,7 @@ export const updateItemStatus = asyncHandler(async (req, res) => {
     .populate("tableId", "tableNumber");
 
   // Emit a socket event for the order update
-  getIo().emit("orderUpdated", updatedOrder);
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,
@@ -310,8 +323,14 @@ export const updateAllItemsStatus = asyncHandler(async (req, res) => {
   const { newStatus } = req.body;
   const { id: userId } = req.user;
 
+  const validStatuses = ['placed', 'in-kitchen', 'ready', 'served', 'cancelled'];
+  if (!validStatuses.includes(newStatus)) {
+    throw new CustomError(`Status must be one of: ${validStatuses.join(", ")}`, 400);
+  }
+
   const order = await Order.findById(orderId);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   order.items.forEach(item => {
     item.status = newStatus;
@@ -330,8 +349,7 @@ export const updateAllItemsStatus = asyncHandler(async (req, res) => {
 
   const updatedOrder = await Order.findById(orderId).populate("items.menuItem", "name price");
 
-  // Emit a socket event to notify clients of the update
-  getIo().emit("orderUpdated", updatedOrder);
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,
@@ -343,14 +361,23 @@ export const updateAllItemsStatus = asyncHandler(async (req, res) => {
 // ====================== MARK ORDER AS PAID (FOR ADMINS) ======================
 export const markOrderAsPaid = asyncHandler(async (req, res) => {
   const { orderId } = req.params;
-  const { id: userId } = req.user;
+  const { paymentMethod = 'cash' } = req.body || {};
+
+  const validPaymentMethods = ['cash', 'card', 'upi', 'cheque'];
+  if (!validPaymentMethods.includes(paymentMethod)) {
+    throw new CustomError(`Payment method must be one of: ${validPaymentMethods.join(", ")}`, 400);
+  }
 
   const order = await Order.findById(orderId);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   order.payment = {
-    method: 'cash', // or get from req.body
+    status: 'paid',
+    method: paymentMethod,
     amount: order.totalAmount,
+    originalAmount: order.totalAmount,
+    discount: order.payment?.discount || 0,
     paidAt: new Date(),
   };
 
@@ -358,18 +385,21 @@ export const markOrderAsPaid = asyncHandler(async (req, res) => {
   order.updateOrderStatus();
   await order.save();
 
-  // If the order was for a dine-in table, free up the table
   if (order.tableId) {
-    await Table.findByIdAndUpdate(order.tableId, {
-      status: "available",
-      currentOrderId: null,
-    });
+    const updatedTable = await Table.findByIdAndUpdate(
+      order.tableId,
+      {
+        status: "available",
+        currentOrderId: null,
+      },
+      { new: true }
+    );
+    if (updatedTable) emitEvent("tableUpdated", updatedTable);
   }
 
   const updatedOrder = await Order.findById(orderId).populate("items.menuItem", "name price");
 
-  // Emit a socket event to notify clients of the update
-  getIo().emit("orderUpdated", updatedOrder);
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,
@@ -445,6 +475,7 @@ export const addItemsToOrder = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   if (['paid', 'cancelled'].includes(order.status)) {
     throw new CustomError("Cannot add items to paid or cancelled orders", 400);
@@ -521,7 +552,7 @@ export const addItemsToOrder = asyncHandler(async (req, res) => {
     .populate("tableId", "tableNumber");
 
   // Emit a socket event to notify clients of the update
-  getIo().emit("orderUpdated", updatedOrder);
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,
@@ -556,7 +587,7 @@ export const removeItemFromOrder = asyncHandler(async (req, res) => {
   }
 
   // Recalculate total amount
-  order.totalAmount -= (itemToRemove.priceAtOrder || 0) * itemToRemove.quantity;
+  order.totalAmount = Math.max(0, order.totalAmount - (itemToRemove.priceAtOrder || 0) * itemToRemove.quantity);
 
   // Remove the item
   order.items.splice(itemIndex, 1);
@@ -572,7 +603,7 @@ export const removeItemFromOrder = asyncHandler(async (req, res) => {
     .populate("tableId", "tableNumber");
 
   // Emit a socket event to notify clients of the update
-  getIo().emit("orderUpdated", updatedOrder);
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,
@@ -635,7 +666,7 @@ export const bulkUpdateItemStatus = asyncHandler(async (req, res) => {
         "items.menuItem",
         "name price cookingTime"
       );
-      getIo().emit("orderUpdated", updatedOrder);
+      emitEvent("orderUpdated", updatedOrder);
 
       results.push({
         orderId: update.orderId,
@@ -672,6 +703,7 @@ export const cancelOrderItems = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(orderId);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   const itemsToCancel = order.items.filter(item => 
     itemIds.includes(item._id.toString())
@@ -707,24 +739,28 @@ export const cancelOrderItems = asyncHandler(async (req, res) => {
   });
 
   // Adjust order total
-  order.totalAmount -= refundAmount;
+  order.totalAmount = Math.max(0, order.totalAmount - refundAmount);
   order.updateOrderStatus();
 
   await order.save();
 
   // If all items are cancelled, the order is cancelled. Free up the table.
   if (order.status === 'cancelled' && order.tableId) {
-    await Table.findByIdAndUpdate(order.tableId, {
-      status: "available",
-      currentOrderId: null
-    });
+    const updatedTable = await Table.findByIdAndUpdate(
+      order.tableId,
+      {
+        status: "available",
+        currentOrderId: null
+      },
+      { new: true }
+    );
+    if (updatedTable) emitEvent("tableUpdated", updatedTable);
   }
 
   const updatedOrder = await Order.findById(orderId)
     .populate("items.menuItem", "name price");
 
-  // Emit a socket event to notify clients of the update
-  getIo().emit("orderUpdated", updatedOrder);
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,
@@ -742,19 +778,19 @@ export const cancelOrder = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(id);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
   if (order.status === "paid" || order.status === "cancelled") {
     throw new CustomError("Cannot cancel a paid or already cancelled order", 400);
   }
 
-  // Cancel all items individually
   order.items.forEach(item => {
     if (!['served', 'cancelled'].includes(item.status)) {
       item.status = 'cancelled';
       item.cancellationReason = reason || 'Order cancelled';
       item.cancelledBy = userId;
       item.cancelledAt = new Date();
-      
+
       item.statusHistory.push({
         status: 'cancelled',
         timestamp: new Date(),
@@ -766,20 +802,23 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   order.status = "cancelled";
   await order.save();
 
-  // ✅ If order had a table, free it up
   if (order.tableId) {
-    await Table.findByIdAndUpdate(order.tableId, {
-      status: "available",
-      currentOrderId: null
-    });
+    const updatedTable = await Table.findByIdAndUpdate(
+      order.tableId,
+      {
+        status: "available",
+        currentOrderId: null
+      },
+      { new: true }
+    );
+    if (updatedTable) emitEvent("tableUpdated", updatedTable);
   }
 
   const updatedOrder = await Order.findById(id)
     .populate("items.menuItem", "name price")
     .populate("tableId", "tableNumber");
 
-  // Emit a socket event to notify clients of the update
-  getIo().emit("orderUpdated", updatedOrder);
+  emitEvent("orderUpdated", updatedOrder);
 
   res.status(200).json({
     success: true,
@@ -795,22 +834,24 @@ export const deleteOrder = asyncHandler(async (req, res) => {
 
   const order = await Order.findById(id);
   if (!order) throw new CustomError("Order not found", 404);
+  assertBranchAccess(order.branchId, req.user, "Order");
 
-  // Optional: Add additional checks if needed
-  // For example, only allow deletion by admin role
   if (role !== 'admin' && role !== 'super-admin') {
     throw new CustomError("Only admins can delete orders", 403);
   }
 
-  // ✅ If order had a table, free it up
   if (order.tableId) {
-    await Table.findByIdAndUpdate(order.tableId, {
-      status: "available",
-      currentOrderId: null
-    });
+    const updatedTable = await Table.findByIdAndUpdate(
+      order.tableId,
+      {
+        status: "available",
+        currentOrderId: null
+      },
+      { new: true }
+    );
+    if (updatedTable) emitEvent("tableUpdated", updatedTable);
   }
 
-  // Store order details for response before deletion
   const orderDetails = {
     orderNumber: order.orderNumber,
     customerName: order.customerName,
@@ -820,11 +861,9 @@ export const deleteOrder = asyncHandler(async (req, res) => {
     deletedBy: userId
   };
 
-  // Delete the order
   await Order.findByIdAndDelete(id);
 
-  // Emit a socket event to notify clients of the deletion
-  getIo().emit("orderDeleted", { orderId: id, orderNumber: order.orderNumber });
+  emitEvent("orderDeleted", { orderId: id, orderNumber: order.orderNumber });
 
   res.status(200).json({
     success: true,
@@ -840,6 +879,10 @@ export const assignCashier = asyncHandler(async (req, res) => {
 
   if (!cashierId) throw new CustomError("Cashier ID is required", 400);
 
+  const existingOrder = await Order.findById(id);
+  if (!existingOrder) throw new CustomError("Order not found", 404);
+  assertBranchAccess(existingOrder.branchId, req.user, "Order");
+
   const order = await Order.findByIdAndUpdate(
     id,
     { cashierId },
@@ -847,10 +890,7 @@ export const assignCashier = asyncHandler(async (req, res) => {
   ).populate("items.menuItem", "name price")
    .populate("cashierId", "name email");
 
-  if (!order) throw new CustomError("Order not found", 404);
-
-  // Emit a socket event to notify clients of the update
-  getIo().emit("orderUpdated", order);
+  emitEvent("orderUpdated", order);
 
   res.status(200).json({
     success: true,
@@ -864,30 +904,32 @@ export const getOrderStats = asyncHandler(async (req, res) => {
   const { branchId } = req.user;
 
   if (!branchId) {
-    res.status(400);
-    throw new Error("Branch ID missing from user");
+    throw new CustomError("Branch ID missing from user", 400);
   }
 
   const branchObjectId = new mongoose.Types.ObjectId(branchId);
 
-  const stats = await Order.aggregate([
-    { $match: { branchId: branchObjectId } },
-    {
-      $group: {
-        totalAmount: { $sum: { $ifNull: ["$payment.amount", "$totalAmount"] } }
+  const [stats, ordersByType] = await Promise.all([
+    Order.aggregate([
+      { $match: { branchId: branchObjectId } },
+      {
+        $group: {
+          _id: "$status",
+          count: { $sum: 1 },
+          totalAmount: { $sum: { $ifNull: ["$payment.amount", "$totalAmount"] } }
+        }
       }
-    }
-  ]);
-
-  const ordersByType = await Order.aggregate([
-    { $match: { branchId: branchObjectId, status: 'paid' } },
-    {
-      $group: {
-        _id: "$type",
-        count: { $sum: 1 },
-        totalAmount: { $sum: { $ifNull: ["$payment.amount", "$totalAmount"] } }
+    ]),
+    Order.aggregate([
+      { $match: { branchId: branchObjectId, status: 'paid' } },
+      {
+        $group: {
+          _id: "$type",
+          count: { $sum: 1 },
+          totalAmount: { $sum: { $ifNull: ["$payment.amount", "$totalAmount"] } }
+        }
       }
-    }
+    ]),
   ]);
 
   res.status(200).json({

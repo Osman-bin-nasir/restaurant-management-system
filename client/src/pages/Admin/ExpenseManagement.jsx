@@ -3,58 +3,71 @@ import api from '../../api/axios';
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 
-const ExpenseModal = ({ isOpen, onClose, onSave, expense }) => {
-  const formatLocalDate = (date) => {
-    const local = new Date(date).toLocaleString('en-CA', { timeZone: 'Asia/Kolkata' });
-    return local.split(',')[0];
-  };
+const formatLocalDate = (date) => {
+  const local = new Date(date).toLocaleString('en-CA', { timeZone: 'Asia/Kolkata' });
+  return local.split(',')[0];
+};
 
-  const [amount, setAmount] = useState(expense ? expense.amount : '');
+const ExpenseModal = ({ onClose, onSave, expense }) => {
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
   const [category, setCategory] = useState(expense ? expense.category : 'Groceries');
-  const [date, setDate] = useState(expense ? formatLocalDate(expense.date) : formatLocalDate(new Date()));
-  const [description, setDescription] = useState(expense ? expense.description : '');
+  const [date, setDate] = useState(
+    expense ? formatLocalDate(expense.date) : formatLocalDate(new Date()),
+  );
+  const [description, setDescription] = useState(expense ? expense.description || '' : '');
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (expense) {
-      setAmount(expense.amount);
-      setCategory(expense.category);
-      setDate(formatLocalDate(expense.date));
-      setDescription(expense.description);
-    } else {
-      setAmount('');
-      setCategory('Groceries');
-      setDate(formatLocalDate(new Date()));
-      setDescription('');
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      toast.error('Please enter a valid positive amount');
+      return;
     }
-  }, [expense]);
 
-  if (!isOpen) return null;
-
-  const handleSubmit = () => {
-    onSave({ amount, category, date, description, _id: expense?._id });
-    onClose();
+    setSaving(true);
+    try {
+      const ok = await onSave({
+        amount: numericAmount,
+        category,
+        date,
+        description: description.trim(),
+        _id: expense?._id,
+      });
+      if (ok) onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 backdrop-blur-md bg-opacity-50 flex justify-center items-center z-50">
-      <div className="bg-white p-6 rounded-lg w-full max-w-md">
-        <h2 className="text-xl font-bold mb-4 text-gray-800">{expense ? 'Edit Expense' : 'Add Expense'}</h2>
+    <div
+      className="fixed inset-0 bg-black/50 backdrop-blur-sm flex justify-center items-center z-50 p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <form onSubmit={handleSubmit} className="bg-white p-6 rounded-xl w-full max-w-md shadow-2xl">
+        <h2 className="text-xl font-bold mb-4 text-gray-800">
+          {expense ? 'Edit Expense' : 'Add Expense'}
+        </h2>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700">Amount</label>
+            <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
             <input
               type="number"
+              min="0.01"
+              step="0.01"
+              required
               value={amount}
-              onChange={e => setAmount(e.target.value)}
-              className="w-full p-2 mt-1 bg-gray-100 rounded-md border border-gray-300 focus:ring-blue-500 focus:border-blue-500"
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-full p-2.5 mt-1 bg-gray-50 rounded-lg border border-gray-300 focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none"
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700">Category</label>
             <select
               value={category}
-              onChange={e => setCategory(e.target.value)}
-              className="w-full p-2 mt-1 bg-gray-100 rounded-md border border-gray-300 focus:ring-blue-500 focus:border-blue-500"
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full p-2.5 mt-1 bg-gray-50 rounded-lg border border-gray-300 focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none"
             >
               <option>Groceries</option>
               <option>Utilities</option>
@@ -70,29 +83,39 @@ const ExpenseModal = ({ isOpen, onClose, onSave, expense }) => {
             <label className="block text-sm font-medium text-gray-700">Date</label>
             <input
               type="date"
+              required
               value={date}
-              onChange={e => setDate(e.target.value)}
-              className="w-full p-2 mt-1 bg-gray-100 rounded-md border border-gray-300 focus:ring-blue-500 focus:border-blue-500"
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full p-2.5 mt-1 bg-gray-50 rounded-lg border border-gray-300 focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none"
             />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700">Description</label>
             <textarea
+              rows={3}
               value={description}
-              onChange={e => setDescription(e.target.value)}
-              className="w-full p-2 mt-1 bg-gray-100 rounded-md border border-gray-300 focus:ring-blue-500 focus:border-blue-500"
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full p-2.5 mt-1 bg-gray-50 rounded-lg border border-gray-300 focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none"
             />
           </div>
         </div>
-        <div className="flex justify-end gap-4 mt-6">
-          <button onClick={onClose} className="px-4 py-2 rounded-md bg-gray-200 text-gray-800 hover:bg-gray-300">
+        <div className="flex justify-end gap-3 mt-6">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg bg-gray-100 text-gray-800 hover:bg-gray-200 transition"
+          >
             Cancel
           </button>
-          <button onClick={handleSubmit} className="px-4 py-2 rounded-md bg-blue-600 text-white hover:bg-blue-700">
-            Save
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-5 py-2 rounded-lg bg-orange-500 text-white hover:bg-orange-600 transition disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : 'Save'}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 };
@@ -106,38 +129,39 @@ const ExpenseManagement = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState(null);
 
-  const fetchExpenses = useCallback(
-    async (currentPage) => {
-      if (currentPage === 1) setLoading(true);
-      else setLoadingMore(true);
+  const fetchExpenses = useCallback(async (currentPage) => {
+    if (currentPage === 1) setLoading(true);
+    else setLoadingMore(true);
 
-      try {
-        const { data } = await api.get(`/expenses?page=${currentPage}&limit=10`);
-        setExpenses(prev => (currentPage === 1 ? data.data : [...prev, ...data.data]));
-        setHasMore(data.currentPage < data.totalPages);
-      } catch (error) {
-        toast.error('Failed to fetch expenses.');
-        console.error(error);
-      } finally {
-        if (currentPage === 1) setLoading(false);
-        else setLoadingMore(false);
-      }
-    },
-    []
-  );
+    try {
+      const { data } = await api.get(`/expenses?page=${currentPage}&limit=10`);
+      setExpenses((prev) => (currentPage === 1 ? data.data : [...prev, ...data.data]));
+      setHasMore(data.currentPage < data.totalPages);
+    } catch (error) {
+      toast.error('Failed to fetch expenses.');
+      console.error(error);
+    } finally {
+      if (currentPage === 1) setLoading(false);
+      else setLoadingMore(false);
+    }
+  }, []);
 
   useEffect(() => {
-    fetchExpenses(1);
+    const id = requestAnimationFrame(() => {
+      fetchExpenses(1);
+    });
+    return () => cancelAnimationFrame(id);
   }, [fetchExpenses]);
 
-  // ✅ Infinite Scroll Setup
-  const observer = useRef();
+  const observer = useRef(null);
+  useEffect(() => () => observer.current?.disconnect(), []);
+
   const lastExpenseRef = useCallback(
     (node) => {
       if (loadingMore) return;
       if (observer.current) observer.current.disconnect();
 
-      observer.current = new IntersectionObserver(entries => {
+      observer.current = new IntersectionObserver((entries) => {
         if (entries[0].isIntersecting && hasMore) {
           const nextPage = page + 1;
           setPage(nextPage);
@@ -147,7 +171,7 @@ const ExpenseManagement = () => {
 
       if (node) observer.current.observe(node);
     },
-    [loadingMore, hasMore, page, fetchExpenses]
+    [loadingMore, hasMore, page, fetchExpenses],
   );
 
   const handleSave = async (expenseData) => {
@@ -161,23 +185,24 @@ const ExpenseManagement = () => {
       }
       setPage(1);
       fetchExpenses(1);
+      return true;
     } catch (error) {
-      toast.error('Failed to save expense.');
+      toast.error(error.response?.data?.message || 'Failed to save expense.');
       console.error(error);
+      return false;
     }
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this expense?')) {
-      try {
-        await api.delete(`/expenses/${id}`);
-        toast.success('Expense deleted successfully!');
-        setPage(1);
-        fetchExpenses(1);
-      } catch (error) {
-        toast.error('Failed to delete expense.');
-        console.error(error);
-      }
+    if (!window.confirm('Are you sure you want to delete this expense?')) return;
+    try {
+      await api.delete(`/expenses/${id}`);
+      toast.success('Expense deleted successfully!');
+      setPage(1);
+      fetchExpenses(1);
+    } catch (error) {
+      toast.error('Failed to delete expense.');
+      console.error(error);
     }
   };
 
@@ -191,70 +216,80 @@ const ExpenseManagement = () => {
 
   return (
     <div className="p-6 bg-gray-50 min-h-screen">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
         <h1 className="text-3xl font-bold text-gray-800">Expense Management</h1>
         <button
           onClick={() => openModal()}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow"
+          className="flex items-center gap-2 px-4 py-2.5 bg-orange-500 text-white rounded-lg hover:bg-orange-600 shadow transition"
         >
           <Plus size={20} />
           Add Expense
         </button>
       </div>
 
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-100">
-            <tr>
-              <th className="p-4 text-left font-semibold text-gray-600">Date</th>
-              <th className="p-4 text-left font-semibold text-gray-600">Category</th>
-              <th className="p-4 text-left font-semibold text-gray-600">Description</th>
-              <th className="p-4 text-right font-semibold text-gray-600">Amount</th>
-              <th className="p-4 text-center font-semibold text-gray-600">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
+      <div className="bg-white rounded-xl shadow overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-gray-100">
               <tr>
-                <td colSpan="5" className="text-center p-8 text-gray-500">
-                  <Loader2 className="mx-auto animate-spin" />
-                </td>
+                <th className="p-4 text-left font-semibold text-gray-600">Date</th>
+                <th className="p-4 text-left font-semibold text-gray-600">Category</th>
+                <th className="p-4 text-left font-semibold text-gray-600">Description</th>
+                <th className="p-4 text-right font-semibold text-gray-600">Amount</th>
+                <th className="p-4 text-center font-semibold text-gray-600">Actions</th>
               </tr>
-            ) : (
-              expenses.map((exp, index) => (
-                <tr
-                  key={exp._id}
-                  ref={index === expenses.length - 1 ? lastExpenseRef : null}
-                  className="border-b border-gray-200 hover:bg-gray-50"
-                >
-                  <td className="p-4 text-gray-700">{formatISTDate(exp.date)}</td>
-                  <td className="p-4 text-gray-700">{exp.category}</td>
-                  <td className="p-4 text-gray-600">{exp.description}</td>
-                  <td className="p-4 text-right text-gray-800 font-medium">
-                    {exp.amount.toLocaleString('en-IN', {
-                      style: 'currency',
-                      currency: 'INR',
-                    })}
-                  </td>
-                  <td className="p-4 text-center">
-                    <button
-                      onClick={() => openModal(exp)}
-                      className="p-2 text-gray-500 hover:text-blue-600 rounded-full hover:bg-blue-100"
-                    >
-                      <Edit size={18} />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(exp._id)}
-                      className="p-2 text-gray-500 hover:text-red-600 rounded-full hover:bg-red-100"
-                    >
-                      <Trash2 size={18} />
-                    </button>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan="5" className="text-center p-8 text-gray-500">
+                    <Loader2 className="mx-auto animate-spin text-orange-500" />
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : expenses.length === 0 ? (
+                <tr>
+                  <td colSpan="5" className="text-center p-10 text-gray-500">
+                    No expenses recorded yet. Click &ldquo;Add Expense&rdquo; to create one.
+                  </td>
+                </tr>
+              ) : (
+                expenses.map((exp, index) => (
+                  <tr
+                    key={exp._id}
+                    ref={index === expenses.length - 1 ? lastExpenseRef : null}
+                    className="border-b border-gray-200 hover:bg-gray-50"
+                  >
+                    <td className="p-4 text-gray-700 whitespace-nowrap">{formatISTDate(exp.date)}</td>
+                    <td className="p-4 text-gray-700">{exp.category}</td>
+                    <td className="p-4 text-gray-600">{exp.description || '—'}</td>
+                    <td className="p-4 text-right text-gray-800 font-medium whitespace-nowrap">
+                      {Number(exp.amount || 0).toLocaleString('en-IN', {
+                        style: 'currency',
+                        currency: 'INR',
+                      })}
+                    </td>
+                    <td className="p-4 text-center whitespace-nowrap">
+                      <button
+                        onClick={() => openModal(exp)}
+                        aria-label="Edit expense"
+                        className="p-2 text-gray-500 hover:text-orange-600 rounded-full hover:bg-orange-50"
+                      >
+                        <Edit size={18} />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(exp._id)}
+                        aria-label="Delete expense"
+                        className="p-2 text-gray-500 hover:text-red-600 rounded-full hover:bg-red-50"
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
         {loadingMore && (
           <div className="p-4 text-center border-t border-gray-200">
@@ -263,12 +298,14 @@ const ExpenseManagement = () => {
         )}
       </div>
 
-      <ExpenseModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSave={handleSave}
-        expense={selectedExpense}
-      />
+      {isModalOpen && (
+        <ExpenseModal
+          key={selectedExpense?._id ?? 'new'}
+          onClose={() => setIsModalOpen(false)}
+          onSave={handleSave}
+          expense={selectedExpense}
+        />
+      )}
     </div>
   );
 };
