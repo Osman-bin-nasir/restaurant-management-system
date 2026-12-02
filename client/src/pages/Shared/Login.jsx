@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Eye,
   EyeOff,
@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import axios from '../../api/axios.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import { useDialogFocus } from '../../utils/useDialogFocus.js';
 
 const DEMO_ACCOUNTS = [
   { role: 'Admin', email: 'admin@restaurant.com' },
@@ -54,6 +55,18 @@ const Login = () => {
   const [resetOtp, setResetOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
+  const resetRequestIdRef = useRef(0);
+
+  const closeResetModal = () => {
+    resetRequestIdRef.current += 1;
+    setShowResetModal(false);
+    setResetStep(1);
+    setResetOtp('');
+    setNewPassword('');
+    setResetLoading(false);
+  };
+
+  const resetDialogRef = useDialogFocus({ open: showResetModal, onClose: closeResetModal });
 
   const handleChange = (e) => {
     setFormData({
@@ -90,15 +103,20 @@ const Login = () => {
       toast.error('Please enter your account email');
       return;
     }
+    const requestId = ++resetRequestIdRef.current;
     try {
       setResetLoading(true);
       await axios.post('/auth/send-reset-otp', { email: resetEmail.trim() });
+      if (resetRequestIdRef.current !== requestId) return;
       toast.success('Reset OTP sent to your email');
       setResetStep(2);
     } catch (err) {
+      if (resetRequestIdRef.current !== requestId) return;
       toast.error(err.response?.data?.message || 'Failed to send reset OTP');
     } finally {
-      setResetLoading(false);
+      if (resetRequestIdRef.current === requestId) {
+        setResetLoading(false);
+      }
     }
   };
 
@@ -108,6 +126,7 @@ const Login = () => {
       toast.error('Enter the OTP and a password of at least 6 characters');
       return;
     }
+    const requestId = ++resetRequestIdRef.current;
     try {
       setResetLoading(true);
       await axios.post('/auth/verify-reset-otp', {
@@ -115,24 +134,18 @@ const Login = () => {
         otp: resetOtp.trim(),
         newPassword,
       });
+      if (resetRequestIdRef.current !== requestId) return;
       toast.success('Password reset successfully. Sign in with your new password.');
       setFormData({ email: resetEmail.trim(), password: '' });
-      setShowResetModal(false);
-      setResetStep(1);
-      setResetOtp('');
-      setNewPassword('');
+      closeResetModal();
     } catch (err) {
+      if (resetRequestIdRef.current !== requestId) return;
       toast.error(err.response?.data?.message || 'Invalid OTP or reset failed');
     } finally {
-      setResetLoading(false);
+      if (resetRequestIdRef.current === requestId) {
+        setResetLoading(false);
+      }
     }
-  };
-
-  const closeResetModal = () => {
-    setShowResetModal(false);
-    setResetStep(1);
-    setResetOtp('');
-    setNewPassword('');
   };
 
   return (
@@ -332,8 +345,12 @@ const Login = () => {
           aria-modal="true"
           aria-labelledby="reset-password-title"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-gray-200 overflow-hidden animate-scale-in">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+          <div
+            ref={resetDialogRef}
+            tabIndex={-1}
+            className="w-full max-w-md max-h-[90dvh] flex flex-col rounded-2xl bg-white shadow-xl border border-gray-200 overflow-hidden animate-scale-in outline-none"
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-orange-50 text-orange-600">
                   <KeyRound size={18} />
@@ -353,7 +370,7 @@ const Login = () => {
             </div>
 
             {resetStep === 1 ? (
-              <form onSubmit={handleSendResetOtp} className="p-6 space-y-4">
+              <form onSubmit={handleSendResetOtp} className="p-6 space-y-4 overflow-y-auto">
                 <p className="text-sm text-gray-600">
                   Enter your registered email address and we&apos;ll send you a 6-digit verification code.
                 </p>
@@ -386,7 +403,7 @@ const Login = () => {
                 </div>
               </form>
             ) : (
-              <form onSubmit={handleVerifyResetOtp} className="p-6 space-y-4">
+              <form onSubmit={handleVerifyResetOtp} className="p-6 space-y-4 overflow-y-auto">
                 <p className="text-sm text-gray-600">
                   Enter the 6-digit code sent to <span className="font-semibold text-gray-900">{resetEmail}</span> and choose a new password.
                 </p>

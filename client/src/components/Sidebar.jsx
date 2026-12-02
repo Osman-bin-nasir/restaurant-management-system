@@ -23,6 +23,7 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import ProfileSettingsModal from './ProfileSettingsModal.jsx';
+import { useDialogFocus } from '../utils/useDialogFocus.js';
 
 const NAVIGATION_ITEMS = {
   admin: [
@@ -71,6 +72,7 @@ const Sidebar = ({ mobileOpen = false, onCloseMobile = () => {} }) => {
     }
   });
   const [showSettings, setShowSettings] = useState(false);
+  const mobileDrawerRef = useDialogFocus({ open: mobileOpen, onClose: onCloseMobile });
 
   const { user, logout } = useAuth();
   const socket = useSocket();
@@ -285,13 +287,22 @@ const Sidebar = ({ mobileOpen = false, onCloseMobile = () => {} }) => {
       </aside>
 
       {mobileOpen && (
-        <div className="no-print fixed inset-0 z-40 flex lg:hidden animate-fade-in">
+        <div
+          className="no-print fixed inset-0 z-40 flex lg:hidden animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
             className="fixed inset-0 bg-black/40 backdrop-blur-xs"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col shadow-xl">
+          <aside
+            ref={mobileDrawerRef}
+            tabIndex={-1}
+            className="relative z-10 flex w-72 max-w-[85vw] flex-col shadow-xl outline-none"
+          >
             {renderSidebarContent(false)}
           </aside>
         </div>

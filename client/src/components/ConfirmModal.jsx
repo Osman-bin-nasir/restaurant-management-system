@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { useDialogFocus } from '../utils/useDialogFocus.js';
 
 const ConfirmModal = ({
   open,
@@ -12,6 +13,8 @@ const ConfirmModal = ({
   onConfirm,
   onCancel,
 }) => {
+  const dialogRef = useDialogFocus({ open, onClose: onCancel, canClose: !loading });
+
   if (!open) return null;
 
   const isDanger = variant === 'danger';
@@ -23,7 +26,11 @@ const ConfirmModal = ({
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-gray-200 overflow-hidden animate-scale-in">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white shadow-xl border border-gray-200 animate-scale-in outline-none"
+      >
         <div className="p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -41,7 +48,8 @@ const ConfirmModal = ({
             <button
               type="button"
               onClick={onCancel}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer"
+              disabled={loading}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               aria-label="Close confirmation dialog"
             >
               <X size={18} />
@@ -55,7 +63,7 @@ const ConfirmModal = ({
               type="button"
               onClick={onCancel}
               disabled={loading}
-              className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
+              className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {cancelLabel}
             </button>
@@ -63,7 +71,7 @@ const ConfirmModal = ({
               type="button"
               onClick={onConfirm}
               disabled={loading}
-              className={`px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition cursor-pointer disabled:opacity-50 ${
+              className={`px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 isDanger
                   ? 'bg-red-600 hover:bg-red-700'
                   : 'bg-orange-500 hover:bg-orange-600'

@@ -175,6 +175,7 @@ const MenuManagement = () => {
   };
 
   const handleDelete = (id) => {
+    if (deleting) return;
     setPendingDeleteId(id);
   };
 
@@ -507,7 +508,9 @@ const MenuManagement = () => {
         confirmLabel="Delete Item"
         loading={deleting}
         onConfirm={confirmDelete}
-        onCancel={() => setPendingDeleteId(null)}
+        onCancel={() => {
+          if (!deleting) setPendingDeleteId(null);
+        }}
       />
     </div>
   );

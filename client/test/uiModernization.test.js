@@ -38,14 +38,20 @@ test('Login includes one-click demo access and inline OTP password reset flow', 
 });
 
 test('Sidebar wires ProfileSettingsModal and RoleLayout provides responsive mobile navigation', async () => {
-  const [sidebarSource, layoutSource, kpiSource] = await Promise.all([
+  const [sidebarSource, layoutSource, kpiSource, profileSource, kitchenSource] = await Promise.all([
     readClientFile('../src/components/Sidebar.jsx'),
     readClientFile('../src/layouts/RoleLayout.jsx'),
     readClientFile('../src/components/revenue/KPIWidget.jsx'),
+    readClientFile('../src/components/ProfileSettingsModal.jsx'),
+    readClientFile('../src/pages/Kitchen/KitchenDashboard.jsx'),
   ]);
 
   assert.match(sidebarSource, /ProfileSettingsModal/);
   assert.match(sidebarSource, /useSyncExternalStore/);
+  assert.match(sidebarSource, /useDialogFocus/);
   assert.match(layoutSource, /aria-label="Open navigation menu"/);
   assert.match(kpiSource, /icon:\s*MetricIcon/);
+  assert.match(profileSource, /currentPassword:\s*formData\.currentPassword/);
+  assert.match(profileSource, /newPassword:\s*formData\.newPassword/);
+  assert.match(kitchenSource, /aria-pressed=\{orderTypeFilter === tab\.id\}/);
 });

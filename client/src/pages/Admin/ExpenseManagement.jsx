@@ -197,6 +197,7 @@ const ExpenseManagement = () => {
   };
 
   const handleDelete = (id) => {
+    if (deleting) return;
     setPendingDeleteId(id);
   };
 
@@ -325,7 +326,9 @@ const ExpenseManagement = () => {
         confirmLabel="Delete Expense"
         loading={deleting}
         onConfirm={confirmDelete}
-        onCancel={() => setPendingDeleteId(null)}
+        onCancel={() => {
+          if (!deleting) setPendingDeleteId(null);
+        }}
       />
     </div>
   );

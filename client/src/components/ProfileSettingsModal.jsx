@@ -3,6 +3,7 @@ import { X, User, Mail, Phone, Lock, Shield, Save, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast';
 import axios from '../api/axios.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
+import { useDialogFocus } from '../utils/useDialogFocus.js';
 
 const ProfileSettingsModal = ({ onClose }) => {
   const { user, setUser } = useAuth();
@@ -10,10 +11,12 @@ const ProfileSettingsModal = ({ onClose }) => {
     name: user?.name || '',
     email: user?.email || '',
     contact: user?.contact || '',
-    password: '',
+    currentPassword: '',
+    newPassword: '',
     confirmPassword: '',
   });
   const [saving, setSaving] = useState(false);
+  const dialogRef = useDialogFocus({ open: true, onClose, canClose: !saving });
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -28,12 +31,16 @@ const ProfileSettingsModal = ({ onClose }) => {
       return;
     }
 
-    if (formData.password) {
-      if (formData.password.length < 6) {
+    if (formData.newPassword) {
+      if (!formData.currentPassword) {
+        toast.error('Current password is required to set a new password');
+        return;
+      }
+      if (formData.newPassword.length < 6) {
         toast.error('New password must be at least 6 characters');
         return;
       }
-      if (formData.password !== formData.confirmPassword) {
+      if (formData.newPassword !== formData.confirmPassword) {
         toast.error('Passwords do not match');
         return;
       }
@@ -45,7 +52,12 @@ const ProfileSettingsModal = ({ onClose }) => {
         name: formData.name.trim(),
         email: formData.email.trim(),
         contact: formData.contact.trim(),
-        ...(formData.password ? { password: formData.password } : {}),
+        ...(formData.newPassword
+          ? {
+              currentPassword: formData.currentPassword,
+              newPassword: formData.newPassword,
+            }
+          : {}),
       };
 
       const { data } = await axios.put('/users/profile', payload);
@@ -73,8 +85,12 @@ const ProfileSettingsModal = ({ onClose }) => {
       aria-modal="true"
       aria-labelledby="profile-settings-title"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-gray-200 overflow-hidden animate-scale-in">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-2xl bg-white shadow-xl border border-gray-200 overflow-hidden animate-scale-in outline-none"
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-orange-500 flex items-center justify-center text-white font-bold">
               {(user?.name || 'U')
@@ -97,14 +113,15 @@ const ProfileSettingsModal = ({ onClose }) => {
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer"
+            disabled={saving}
+            className="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer disabled:opacity-50"
             aria-label="Close settings"
           >
             <X size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-1.5">Full Name</label>
             <div className="relative">
@@ -154,10 +171,25 @@ const ProfileSettingsModal = ({ onClose }) => {
             </div>
           </div>
 
-          <div className="pt-2 border-t border-gray-100">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
+          <div className="pt-2 border-t border-gray-100 space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
               Change Password (Optional)
             </p>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Current Password</label>
+              <div className="relative">
+                <Lock size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="password"
+                  name="currentPassword"
+                  value={formData.currentPassword}
+                  onChange={handleChange}
+                  autoComplete="current-password"
+                  placeholder="Required only when changing password"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 outline-none transition"
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">New Password</label>
@@ -165,8 +197,8 @@ const ProfileSettingsModal = ({ onClose }) => {
                   <Lock size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input
                     type="password"
-                    name="password"
-                    value={formData.password}
+                    name="newPassword"
+                    value={formData.newPassword}
                     onChange={handleChange}
                     autoComplete="new-password"
                     placeholder="Min. 6 characters"
@@ -196,7 +228,8 @@ const ProfileSettingsModal = ({ onClose }) => {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 font-semibold hover:bg-gray-50 transition cursor-pointer"
+              disabled={saving}
+              className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 font-semibold hover:bg-gray-50 transition cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>

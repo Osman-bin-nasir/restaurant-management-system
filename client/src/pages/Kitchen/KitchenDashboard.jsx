@@ -126,6 +126,12 @@ const KitchenDashboard = () => {
 
   const newOrderCount = groupedNewItems.length;
   const inProgressOrderCount = groupedInProgressItems.length;
+  const activeDishCount = useMemo(() => {
+    if (orderTypeFilter === 'all') return stats.total;
+    const countItems = (groups) =>
+      groups.reduce((sum, group) => sum + group.items.length, 0);
+    return countItems(groupedNewItems) + countItems(groupedInProgressItems);
+  }, [orderTypeFilter, stats.total, groupedNewItems, groupedInProgressItems]);
 
   const startAllCooking = async (order) => {
     const orderId = order.orderId;
@@ -312,6 +318,7 @@ const KitchenDashboard = () => {
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={orderTypeFilter === tab.id}
                 onClick={() => setOrderTypeFilter(tab.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   orderTypeFilter === tab.id
@@ -360,7 +367,7 @@ const KitchenDashboard = () => {
         <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Active Dishes</p>
-            <p className="text-3xl font-bold text-gray-900 mt-1 tabular-nums">{stats.total}</p>
+            <p className="text-3xl font-bold text-gray-900 mt-1 tabular-nums">{activeDishCount}</p>
           </div>
           <div className="p-3 rounded-xl bg-gray-100 text-gray-700">
             <ChefHat size={24} />
