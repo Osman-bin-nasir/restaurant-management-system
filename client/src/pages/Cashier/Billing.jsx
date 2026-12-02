@@ -10,7 +10,6 @@ import {
   Banknote,
   CreditCard as CardIcon,
   Printer,
-  ChevronDown,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -460,26 +459,31 @@ const Billing = () => {
           <div className="bg-white p-5 rounded-xl shadow-md border border-gray-100 flex flex-col">
             <h2 className="text-lg font-bold mb-3 text-gray-900">Payment Details</h2>
 
-            <div className="mb-4">
-              <label className="block text-xs font-semibold text-gray-700 mb-2">
+            <div className="mb-5">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
                 Payment Method
               </label>
-              <div className="relative">
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full px-4 py-3 text-sm border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 appearance-none bg-white font-semibold cursor-pointer"
-                >
-                  {PAYMENT_METHODS.map((method) => (
-                    <option key={method.id} value={method.id}>
-                      {method.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-                  size={20}
-                />
+              <div className="grid grid-cols-2 gap-2.5">
+                {PAYMENT_METHODS.map((method) => {
+                  const Icon = method.icon;
+                  const selected = paymentMethod === method.id;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(method.id)}
+                      aria-pressed={selected}
+                      className={`flex items-center justify-center gap-2 px-3 py-3 rounded-xl border-2 text-sm font-semibold transition cursor-pointer ${
+                        selected
+                          ? 'border-orange-500 bg-orange-50 text-orange-700 shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon size={18} />
+                      <span>{method.name}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

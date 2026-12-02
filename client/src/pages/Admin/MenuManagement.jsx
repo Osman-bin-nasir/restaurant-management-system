@@ -3,6 +3,7 @@ import { Plus, Search, Edit2, Trash2, Clock, Package, Image as ImageIcon, Loader
 import { toast } from 'react-hot-toast';
 import axios from '../../api/axios.js';
 import { useAuth } from '../../contexts/AuthContext.jsx';
+import ConfirmModal from '../../components/ConfirmModal.jsx';
 
 const CATEGORIES = ['All Categories', 'Snack', 'Meal', 'Vegan', 'Dessert', 'Drink'];
 
@@ -28,6 +29,8 @@ const EMPTY_FORM = {
 const MenuManagement = () => {
   const { user } = useAuth();
   const [menuItems, setMenuItems] = useState([]);
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
@@ -171,15 +174,23 @@ const MenuManagement = () => {
     setShowAddModal(true);
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this item?')) return;
+  const handleDelete = (id) => {
+    setPendingDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDeleteId) return;
     try {
-      await axios.delete(`/menu/${id}`);
-      setMenuItems((prev) => prev.filter((item) => item._id !== id));
+      setDeleting(true);
+      await axios.delete(`/menu/${pendingDeleteId}`);
+      setMenuItems((prev) => prev.filter((item) => item._id !== pendingDeleteId));
+      setPendingDeleteId(null);
       toast.success('Menu item deleted');
     } catch (err) {
       console.error('Delete failed:', err);
       toast.error(err.response?.data?.message || 'Failed to delete menu item');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -488,6 +499,16 @@ const MenuManagement = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteId)}
+        title="Delete Menu Item"
+        message="Are you sure you want to remove this dish from the menu? This action cannot be undone."
+        confirmLabel="Delete Item"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   );
 };
